@@ -24,10 +24,19 @@
       padding: 24px;
       box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
     }
-    .alert {
+    .alert-suspended {
       background: #fef2f2;
       border: 1px solid #fecaca;
       color: #991b1b;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      margin-bottom: 18px;
+    }
+    .alert-active {
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
       padding: 12px 14px;
       border-radius: 10px;
       font-size: 14px;
@@ -86,21 +95,22 @@
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       font-size: 13px;
-      line-height: 1.5;
+      line-height: 1.55;
       display: none;
     }
     .ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+    .warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
     .err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
   </style>
 </head>
 <body>
   <div class="card">
-    <div id="suspendedBanner" class="alert">
-      <strong>Akaunti Imesitishwa / Muda Umeisha:</strong> Kipindi cha siku 30 kimeisha au akaunti ipo <em>suspended</em>. Lipia kifurushi hapa chini ili kuirejesha hewani mara moja.
+    <div id="topAlert" class="alert-suspended">
+      <strong>Hali ya Akaunti:</strong> Inakaguliwa...
     </div>
 
     <h1>Huisha Akaunti ya Muuzaji</h1>
-    <p class="sub">Chagua kifurushi kisha thibitisha malipo ili kuwasha upya huduma.</p>
+    <p class="sub">Chagua kifurushi ili kuanzisha ombi la malipo. Akaunti itahuishwa baada ya malipo kuthibitishwa.</p>
 
     <label for="phoneInput">Namba ya Simu ya Muuzaji</label>
     <input id="phoneInput" type="text" value="0678143403" placeholder="Mfano: 0678143403" />
@@ -150,9 +160,9 @@
     const payBtn = document.getElementById('payBtn');
     const checkBtn = document.getElementById('checkBtn');
     const statusBox = document.getElementById('statusBox');
+    const topAlert = document.getElementById('topAlert');
     const planOptions = document.querySelectorAll('.plan-option');
 
-    // Angalia kama namba imepitishwa kwenye URL (?phone=0678143403)
     const params = new URLSearchParams(window.location.search);
     if (params.get('phone')) {
       phoneInput.value = params.get('phone');
@@ -166,6 +176,20 @@
         if (radio) radio.checked = true;
       });
     });
+
+    function syncTopAlert(isActive, subExpText) {
+      if (isActive) {
+        topAlert.className = 'alert-active';
+        topAlert.innerHTML =
+          `<strong>Akaunti Ipo Hai (Active):</strong> Huduma zinaendelea` +
+          (subExpText ? ` hadi <strong>${subExpText}</strong>` : '') +
+          `.`;
+      } else {
+        topAlert.className = 'alert-suspended';
+        topAlert.innerHTML =
+          `<strong>Akaunti Imesitishwa / Muda Umeisha:</strong> Kipindi cha siku 30 kimeisha au akaunti ipo <em>suspended</em>. Anzisha ombi la malipo hapa chini.`;
+      }
+    }
 
     function showMessage(html, type = '') {
       statusBox.className = `status-box ${type}`.trim();
@@ -191,19 +215,27 @@
         const data = await res.json();
 
         if (!res.ok || !data.ok) {
+          syncTopAlert(false, '');
           showMessage(data.error || 'Akaunti haijapatikana.', 'err');
           return;
         }
 
         const s = data.seller;
-        const subExp = s.subscription_expires_at ? new Date(s.subscription_expires_at).toLocaleString() : 'Hakuna';
-        const smsExp = s.sms_expires_at ? new Date(s.sms_expires_at).toLocaleString() : 'Hakuna';
+        const subExp = s.subscription_expires_at
+          ? new Date(s.subscription_expires_at).toLocaleDateString('sw-TZ')
+          : 'Hakuna';
+        const smsExp = s.sms_expires_at
+          ? new Date(s.sms_expires_at).toLocaleDateString('sw-TZ')
+          : 'Hakuna';
+        const isActive = s.subscription_status === 'active';
+
+        syncTopAlert(isActive, s.subscription_expires_at ? subExp : '');
 
         showMessage(
           `<strong>Duka:</strong> ${s.shop_name || '-'} (${s.phone})<br>` +
-          `<strong>Subscription:</strong> ${s.subscription_status} (Mwisho: ${subExp})<br>` +
+          `<strong>Hali ya Subscription:</strong> ${s.subscription_status} (Mwisho: ${subExp})<br>` +
           `<strong>SMS Add-on:</strong> ${Number(s.sms_enabled) === 1 ? 'Active' : 'Inactive'} (Mwisho: ${smsExp})`,
-          s.subscription_status === 'active' ? 'ok' : ''
+          isActive ? 'ok' : 'warn'
         );
       } catch (err) {
         showMessage(`Hitilafu ya mtandao: ${err.message}`, 'err');
@@ -212,7 +244,7 @@
       }
     }
 
-    async function initiateAndConfirmPayment() {
+    async function initiatePaymentOnly() {
       const phone = phoneInput.value.trim();
       const shopName = shopNameInput.value.trim();
       const planCode = getSelectedPlan();
@@ -238,36 +270,14 @@
           return;
         }
 
+        // Haithibitishi wala kuongeza siku kabla ya malipo halisi kuthibitishwa
         showMessage(
-          `<strong>Ombi Limeanzishwa:</strong> Ref <code>${initData.reference}</code><br>` +
-          `${initData.pushPrompt || 'Inathibitisha malipo...'}`
+          `<strong>Ombi la Malipo Limeanzishwa (Pending):</strong><br>` +
+          `Reference: <code>${initData.reference}</code><br>` +
+          `Kifurushi: <strong>${planCode}</strong><br>` +
+          `${initData.pushPrompt || 'Kamilisha malipo kwenye simu yako, kisha bofya "Angalia Hali ya Akaunti".'}`,
+          'warn'
         );
-
-        // Katika mode ya simulator, tunathibitisha moja kwa moja;
-        // ukishaunganisha gateway halisi (mfano AzamPay/ClickPesa), uta-poll /seller-status badala yake
-        if (initData.mode === 'simulator') {
-          const confirmRes = await fetch('/api/billing/simulate-confirm', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ reference: initData.reference })
-          });
-          const confirmData = await confirmRes.json();
-
-          if (!confirmRes.ok || !confirmData.ok) {
-            showMessage(confirmData.error || 'Uthibitisho wa malipo umeshindwa.', 'err');
-            return;
-          }
-
-          const seller = confirmData.seller || {};
-          const nextSub = seller.subscription_expires_at
-            ? new Date(seller.subscription_expires_at).toLocaleDateString()
-            : '-';
-
-          showMessage(
-            `<strong>Malipo Yamethibitishwa!</strong> Akaunti ya <strong>${seller.shop_name || phone}</strong> sasa ipo <strong>${seller.subscription_status || 'active'}</strong> hadi <strong>${nextSub}</strong>.`,
-            'ok'
-          );
-        }
       } catch (err) {
         showMessage(`Hitilafu: ${err.message}`, 'err');
       } finally {
@@ -276,10 +286,9 @@
       }
     }
 
-    payBtn.addEventListener('click', initiateAndConfirmPayment);
+    payBtn.addEventListener('click', initiatePaymentOnly);
     checkBtn.addEventListener('click', checkSellerStatus);
 
-    // Kagua hali ya namba iliyopo (mfano 0678143403) ukurasa unapofunguka
     checkSellerStatus();
   </script>
 </body>
