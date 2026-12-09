@@ -36,6 +36,7 @@ try {
 }
 
 const app = express();
+app.use(express.static(path.join(__dirname, 'public')));
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_URL = (
   process.env.BASE_URL ||
@@ -196,6 +197,7 @@ app.set('trust proxy', 1);
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use('/api/billing', createBillingRouter(db));
+
 
 // Dynamic TZ location dataset helper
 app.get('/tz-locations.js', (req, res, next) => {
@@ -2477,7 +2479,9 @@ app.get('/admin', requireWinga, async (req, res) => {
     const currentWinga = await db('wingas').where({ id: req.session.wingaId }).first();
     const botPhone = process.env.BOT_PHONE_NUMBER || '255678143403';
 
-    if (currentWinga && currentWinga.status === 'suspended') {
+   if (currentWinga && currentWinga.status === 'suspended') {
+      const sellerPhoneParam = encodeURIComponent(currentWinga.phone || '');
+      const renewUrl = `/renew.html${sellerPhoneParam ? `?phone=${sellerPhoneParam}` : ''}`;
       const renewalMsg = encodeURIComponent(
         `Habari Admin, nimefanya malipo ya siku 30 ya duka langu (${currentWinga.name} - ${currentWinga.phone}). Naomba unifungulie akaunti yangu.`
       );
@@ -2489,19 +2493,22 @@ app.get('/admin', requireWinga, async (req, res) => {
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Akaunti Imesitishwa</title>
         <style>
+          * { box-sizing: border-box; }
           body { font-family: sans-serif; background: #f8f9fa; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; text-align: center; }
-          .box { background: white; padding: 30px 20px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 400px; width: 100%; }
+          .box { background: white; padding: 30px 22px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 420px; width: 100%; }
           h1 { color: #dc3545; font-size: 22px; margin-top: 0; }
           p { color: #555; font-size: 14px; line-height: 1.5; }
-          .whatsapp-btn { background: #25D366; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 15px; font-size: 15px; width: 100%; }
-          .logout-link { display: block; margin-top: 20px; color: #007bff; text-decoration: none; font-size: 13px; }
+          .renew-btn { background: #0f766e; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 12px; font-size: 15px; width: 100%; }
+          .whatsapp-btn { background: #25D366; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 10px; font-size: 15px; width: 100%; }
+          .logout-link { display: block; margin-top: 18px; color: #007bff; text-decoration: none; font-size: 13px; }
         </style>
       </head>
       <body>
         <div class="box">
           <h1>⚠️ Akaunti Imesitishwa</h1>
           <p>Muda wako wa siku 30 za matumizi umekwisha. Hauruhusiwi kuingiza bidhaa mpya au kupokea oda mpya mpaka pale akaunti itakapohuishwa.</p>
-          <p>Tafadhali fanya malipo kupitia namba ya Admin na ubofye kitufe hapa chini kumtumia ujumbe wa WhatsApp ili akufungulie akaunti yako mara moja.</p>
+          <p>Lipia kifurushi chako moja kwa moja (<strong>base_10k</strong>, <strong>sms_3k</strong>, au <strong>combo_13k</strong>) ili kuirejesha akaunti hewani mara moja, au wasiliana na Admin ikihitajika.</p>
+          <a href="${escapeHtml(renewUrl)}" class="renew-btn">💳 Lipia / Huisha Akaunti Sasa</a>
           <a href="https://wa.me/${escapeHtml(botPhone)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" class="whatsapp-btn">💬 Wasiliana na Admin (WhatsApp)</a>
           <a href="/logout" class="logout-link">Rudi Kwenye Login</a>
         </div>
@@ -2532,13 +2539,18 @@ app.get('/admin', requireWinga, async (req, res) => {
       });
 
       if (daysLeft <= 5) {
+        const sellerPhoneParam = encodeURIComponent(currentWinga?.phone || '');
+        const renewUrl = `/renew.html${sellerPhoneParam ? `?phone=${sellerPhoneParam}` : ''}`;
         const renewalMsg = encodeURIComponent(
           `Habari Admin, naomba niongezewe siku 30 za duka langu (${currentWinga.name}).`
         );
         subscriptionBanner = `
         <div style="background: #fff3cd; color: #856404; border: 1px solid #ffeeba; padding: 12px; border-radius: 8px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px;">
-          <span>⚠️ Umebakisha <strong>siku ${daysLeft > 0 ? daysLeft : 0}</strong> (Inaisha: ${formattedExpiry}). Wasiliana na Admin kuongeza siku!</span>
-          <a href="https://wa.me/${escapeHtml(botPhone)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" style="background: #25D366; color: white; padding: 6px 12px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold;">💬 Ongeza Siku WhatsApp</a>
+          <span>⚠️ Umebakisha <strong>siku ${daysLeft > 0 ? daysLeft : 0}</strong> (Inaisha: ${formattedExpiry}). Huisha akaunti yako mapema ili kuepuka kusitishwa!</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <a href="${escapeHtml(renewUrl)}" style="background: #0f766e; color: white; padding: 6px 12px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold;">💳 Huisha Sasa</a>
+            <a href="https://wa.me/${escapeHtml(botPhone)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" style="background: #25D366; color: white; padding: 6px 12px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold;">💬 Ongeza Siku WhatsApp</a>
+          </div>
         </div>`;
       } else {
         subscriptionBanner = `

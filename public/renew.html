@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Huisha Akaunti ya Muuzaji - Agiza Smart</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+    }
+    .alert {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p.sub { margin: 0 0 18px; color: #475569; font-size: 14px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 15px;
+      margin-bottom: 14px;
+    }
+    .plans { display: grid; gap: 10px; margin-bottom: 16px; }
+    .plan-option {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .plan-option.active {
+      border-color: #0f766e;
+      background: #f0fdfa;
+    }
+    .plan-option input { margin-right: 10px; }
+    .plan-title { font-weight: 700; font-size: 14px; }
+    .plan-desc { font-size: 12px; color: #475569; margin-top: 2px; }
+    .plan-price { font-weight: 700; color: #0f766e; font-size: 14px; white-space: nowrap; }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 9px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: #0f766e; color: #ffffff; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #0f172a;
+      margin-top: 10px;
+    }
+    .status-box {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 13px;
+      line-height: 1.5;
+      display: none;
+    }
+    .ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+    .err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="suspendedBanner" class="alert">
+      <strong>Akaunti Imesitishwa / Muda Umeisha:</strong> Kipindi cha siku 30 kimeisha au akaunti ipo <em>suspended</em>. Lipia kifurushi hapa chini ili kuirejesha hewani mara moja.
+    </div>
+
+    <h1>Huisha Akaunti ya Muuzaji</h1>
+    <p class="sub">Chagua kifurushi kisha thibitisha malipo ili kuwasha upya huduma.</p>
+
+    <label for="phoneInput">Namba ya Simu ya Muuzaji</label>
+    <input id="phoneInput" type="text" value="0678143403" placeholder="Mfano: 0678143403" />
+
+    <label for="shopNameInput">Jina la Duka (hiari)</label>
+    <input id="shopNameInput" type="text" placeholder="Mfano: Duka la Kariakoo" />
+
+    <label>Chagua Kifurushi</label>
+    <div class="plans" id="plansList">
+      <label class="plan-option active">
+        <span>
+          <input type="radio" name="planCode" value="base_10k" checked />
+          <span class="plan-title">Akaunti ya Mwezi (base_10k)</span>
+          <div class="plan-desc">Inafungua/kuhuisha akaunti kwa siku 30</div>
+        </span>
+        <span class="plan-price">TZS 10,000</span>
+      </label>
+
+      <label class="plan-option">
+        <span>
+          <input type="radio" name="planCode" value="sms_3k" />
+          <span class="plan-title">SMS Add-on ya Oda Mpya (sms_3k)</span>
+          <div class="plan-desc">Inawasha arifa za SMS kwa siku 30</div>
+        </span>
+        <span class="plan-price">TZS 3,000</span>
+      </label>
+
+      <label class="plan-option">
+        <span>
+          <input type="radio" name="planCode" value="combo_13k" />
+          <span class="plan-title">Akaunti + SMS Add-on (combo_13k)</span>
+          <div class="plan-desc">Akaunti ya siku 30 pamoja na SMS add-on</div>
+        </span>
+        <span class="plan-price">TZS 13,000</span>
+      </label>
+    </div>
+
+    <button id="payBtn" class="btn-primary" type="button">Lipia Sasa</button>
+    <button id="checkBtn" class="btn-secondary" type="button">Angalia Hali ya Akaunti</button>
+
+    <div id="statusBox" class="status-box"></div>
+  </div>
+
+  <script>
+    const phoneInput = document.getElementById('phoneInput');
+    const shopNameInput = document.getElementById('shopNameInput');
+    const payBtn = document.getElementById('payBtn');
+    const checkBtn = document.getElementById('checkBtn');
+    const statusBox = document.getElementById('statusBox');
+    const planOptions = document.querySelectorAll('.plan-option');
+
+    // Angalia kama namba imepitishwa kwenye URL (?phone=0678143403)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('phone')) {
+      phoneInput.value = params.get('phone');
+    }
+
+    planOptions.forEach((opt) => {
+      opt.addEventListener('click', () => {
+        planOptions.forEach((el) => el.classList.remove('active'));
+        opt.classList.add('active');
+        const radio = opt.querySelector('input[type="radio"]');
+        if (radio) radio.checked = true;
+      });
+    });
+
+    function showMessage(html, type = '') {
+      statusBox.className = `status-box ${type}`.trim();
+      statusBox.style.display = 'block';
+      statusBox.innerHTML = html;
+    }
+
+    function getSelectedPlan() {
+      const checked = document.querySelector('input[name="planCode"]:checked');
+      return checked ? checked.value : 'base_10k';
+    }
+
+    async function checkSellerStatus() {
+      const phone = phoneInput.value.trim();
+      if (!phone) {
+        showMessage('Tafadhali weka namba ya simu.', 'err');
+        return;
+      }
+
+      checkBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/billing/seller-status/${encodeURIComponent(phone)}`);
+        const data = await res.json();
+
+        if (!res.ok || !data.ok) {
+          showMessage(data.error || 'Akaunti haijapatikana.', 'err');
+          return;
+        }
+
+        const s = data.seller;
+        const subExp = s.subscription_expires_at ? new Date(s.subscription_expires_at).toLocaleString() : 'Hakuna';
+        const smsExp = s.sms_expires_at ? new Date(s.sms_expires_at).toLocaleString() : 'Hakuna';
+
+        showMessage(
+          `<strong>Duka:</strong> ${s.shop_name || '-'} (${s.phone})<br>` +
+          `<strong>Subscription:</strong> ${s.subscription_status} (Mwisho: ${subExp})<br>` +
+          `<strong>SMS Add-on:</strong> ${Number(s.sms_enabled) === 1 ? 'Active' : 'Inactive'} (Mwisho: ${smsExp})`,
+          s.subscription_status === 'active' ? 'ok' : ''
+        );
+      } catch (err) {
+        showMessage(`Hitilafu ya mtandao: ${err.message}`, 'err');
+      } finally {
+        checkBtn.disabled = false;
+      }
+    }
+
+    async function initiateAndConfirmPayment() {
+      const phone = phoneInput.value.trim();
+      const shopName = shopNameInput.value.trim();
+      const planCode = getSelectedPlan();
+
+      if (!phone) {
+        showMessage('Tafadhali weka namba ya simu.', 'err');
+        return;
+      }
+
+      payBtn.disabled = true;
+      payBtn.textContent = 'Inatuma ombi la malipo...';
+
+      try {
+        const initRes = await fetch('/api/billing/initiate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone, shopName, planCode })
+        });
+        const initData = await initRes.json();
+
+        if (!initRes.ok || !initData.ok) {
+          showMessage(initData.error || 'Imeshindwa kuanzisha malipo.', 'err');
+          return;
+        }
+
+        showMessage(
+          `<strong>Ombi Limeanzishwa:</strong> Ref <code>${initData.reference}</code><br>` +
+          `${initData.pushPrompt || 'Inathibitisha malipo...'}`
+        );
+
+        // Katika mode ya simulator, tunathibitisha moja kwa moja;
+        // ukishaunganisha gateway halisi (mfano AzamPay/ClickPesa), uta-poll /seller-status badala yake
+        if (initData.mode === 'simulator') {
+          const confirmRes = await fetch('/api/billing/simulate-confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reference: initData.reference })
+          });
+          const confirmData = await confirmRes.json();
+
+          if (!confirmRes.ok || !confirmData.ok) {
+            showMessage(confirmData.error || 'Uthibitisho wa malipo umeshindwa.', 'err');
+            return;
+          }
+
+          const seller = confirmData.seller || {};
+          const nextSub = seller.subscription_expires_at
+            ? new Date(seller.subscription_expires_at).toLocaleDateString()
+            : '-';
+
+          showMessage(
+            `<strong>Malipo Yamethibitishwa!</strong> Akaunti ya <strong>${seller.shop_name || phone}</strong> sasa ipo <strong>${seller.subscription_status || 'active'}</strong> hadi <strong>${nextSub}</strong>.`,
+            'ok'
+          );
+        }
+      } catch (err) {
+        showMessage(`Hitilafu: ${err.message}`, 'err');
+      } finally {
+        payBtn.disabled = false;
+        payBtn.textContent = 'Lipia Sasa';
+      }
+    }
+
+    payBtn.addEventListener('click', initiateAndConfirmPayment);
+    checkBtn.addEventListener('click', checkSellerStatus);
+
+    // Kagua hali ya namba iliyopo (mfano 0678143403) ukurasa unapofunguka
+    checkSellerStatus();
+  </script>
+</body>
+</html>
