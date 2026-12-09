@@ -5,3 +5,5 @@ auth_info_baileys/
 uploads/
 *.log.env
 auth_info_baileys/
+auth_info_baileys
+node_modules

@@ -17,6 +17,8 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const cloudinary = require('cloudinary').v2;
 const db = require('./db');
+const createBillingRouter = require('./billingRoutes');
+const { sendSellerOrderSmsIfActive } = require('./billingService');
 
 let orderRoutes = null;
 try {
@@ -193,6 +195,7 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(express.json({ limit: '2mb' }));
+app.use('/api/billing', createBillingRouter(db));
 
 // Dynamic TZ location dataset helper
 app.get('/tz-locations.js', (req, res, next) => {
@@ -1130,23 +1133,14 @@ async function connectToWhatsApp() {
 
             await notifyWinga(newOrder, product);
 
-            if (typeof sendSellerOrderSms === 'function') {
-              const orderWinga = await db('wingas')
-                .where({ id: newOrder.wingaId })
-                .first();
-              console.log(
-                `[NOTIFY][SMS] Winga #${newOrder.wingaId} (${orderWinga?.name || 'N/A'}): sms_enabled=${orderWinga?.sms_enabled}, phone=${orderWinga?.phone || 'N/A'}`
-              );
-              if (orderWinga && isSmsEnabled(orderWinga.sms_enabled) && orderWinga.phone) {
-                sendSellerOrderSms({
-                  phone: orderWinga.phone,
-                  sellerName: orderWinga.name,
-                  orderId: newOrder.orderId,
-                  totalAmount: newOrder.sellingPrice
-                })
-                  .then(smsRes => console.log(`[NOTIFY][SMS] Matokeo Order #${newOrder.orderId}:`, smsRes))
-                  .catch(err => console.error('[NOTIFY][SMS] Imeshindwa kutuma SMS:', err));
-              }
+            const orderWinga = await db('wingas')
+              .where({ id: newOrder.wingaId })
+              .first();
+
+            if (orderWinga) {
+              sendSellerOrderSmsIfActive(db, sendSellerOrderSms, newOrder, orderWinga)
+                .then(smsRes => console.log(`[NOTIFY][SMS] Order #${newOrder.orderId}:`, smsRes))
+                .catch(err => console.error('[NOTIFY][SMS] Imeshindwa kutuma SMS:', err));
             }
           }
 
