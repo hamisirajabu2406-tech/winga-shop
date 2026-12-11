@@ -39,6 +39,14 @@ function normalizeTzPhone(raw) {
 
 const normalizePhone = normalizeTzPhone;
 
+function phoneLookupVariants(raw) {
+  const clean = String(raw || '').trim();
+  const digits = clean.replace(/\D/g, '');
+  const intl = normalizeTzPhone(digits);
+  const localZero = intl.startsWith('255') ? '0' + intl.slice(3) : digits;
+  return [...new Set([clean, digits, intl, localZero].filter(Boolean))];
+}
+
 function getPaymentMode() {
   return String(process.env.PAYMENT_MODE || 'simulator').trim().toLowerCase();
 }
@@ -56,27 +64,41 @@ function generateReference() {
   return `AGZ-${Date.now()}-${rand}`;
 }
 
+async function findWingaByPhone(trxOrDb, phone) {
+  const variants = phoneLookupVariants(phone);
+  if (!variants.length) return null;
+  const allWingas = await trxOrDb('wingas').select('*');
+  return (
+    allWingas.find(w => {
+      const wVars = phoneLookupVariants(w.phone);
+      return wVars.some(v => variants.includes(v));
+    }) || null
+  );
+}
+
 async function findOrCreateSellerByPhone(db, phone, shopName = '') {
   const cleanPhone = normalizeTzPhone(phone);
   if (!cleanPhone) {
     throw new Error('Namba ya simu si sahihi.');
   }
 
-  let seller = await db('sellers').where({ phone: cleanPhone }).first();
-  if (!seller) {
-    const localZero = cleanPhone.startsWith('255') ? '0' + cleanPhone.slice(3) : cleanPhone;
-    seller = await db('sellers').where({ phone: localZero }).first();
-  }
+  const variants = phoneLookupVariants(cleanPhone);
+  let seller = await db('sellers').whereIn('phone', variants).first();
+  const matchedWinga = await findWingaByPhone(db, cleanPhone);
 
   if (!seller) {
     const fallbackName =
-      (shopName && String(shopName).trim()) || `Duka ${cleanPhone.slice(-4)}`;
+      (shopName && String(shopName).trim()) ||
+      (matchedWinga && matchedWinga.name) ||
+      `Duka ${cleanPhone.slice(-4)}`;
+
+    const wingaActive = matchedWinga && matchedWinga.status === 'active';
     const [id] = await db('sellers').insert({
       phone: cleanPhone,
       shop_name: fallbackName,
-      subscription_status: 'suspended',
-      subscription_expires_at: null,
-      sms_enabled: 0,
+      subscription_status: wingaActive ? 'active' : 'suspended',
+      subscription_expires_at: matchedWinga?.expiryDate || null,
+      sms_enabled: matchedWinga?.sms_enabled ? 1 : 0,
       sms_expires_at: null
     });
     seller = await db('sellers').where({ id }).first();
@@ -95,18 +117,22 @@ async function createPendingBillingOrder(db, { phone, shopName, planCode }) {
   const reference = generateReference();
   const mode = getPaymentMode();
 
-  const [orderId] = await db('billing_orders').insert({
+  const orderPayload = {
     reference,
     seller_id: seller.id,
     phone: seller.phone,
     plan_code: plan.code,
     amount_tzs: plan.amountTzs,
     status: 'pending',
-    provider: mode,
     created_at: new Date(),
     updated_at: new Date()
-  });
+  };
 
+  if (mode) {
+    orderPayload.provider = mode;
+  }
+
+  const [orderId] = await db('billing_orders').insert(orderPayload);
   const order = await db('billing_orders').where({ id: orderId }).first();
 
   return {
@@ -135,7 +161,8 @@ async function initiatePayment(db, payload) {
 /**
  * Inathibitisha oda ya malipo ndani ya transaction:
  * - Kama tayari ina status === 'paid', inarudisha { ok: true, alreadyProcessed: true, order, seller } bila kuongeza siku tena.
- * - Inasogeza mbele subscription_expires_at / sms_expires_at na kuweka subscription_status = 'active'.
+ * - Inasogeza mbele subscription_expires_at / sms_expires_at, inaweka subscription_status = 'active',
+ *   na inasawazisha hali + expiryDate kwenye jedwali la wingas.
  */
 async function activateSellerFromOrder(db, reference, options = {}) {
   const cleanRef = String(reference || '').trim();
@@ -189,9 +216,12 @@ async function activateSellerFromOrder(db, reference, options = {}) {
       updated_at: new Date()
     };
 
+    let nextSubscriptionExpiry = seller.subscription_expires_at || null;
+
     if (plan.baseDays > 0) {
+      nextSubscriptionExpiry = addDays(seller.subscription_expires_at, plan.baseDays);
       sellerUpdates.subscription_status = 'active';
-      sellerUpdates.subscription_expires_at = addDays(seller.subscription_expires_at, plan.baseDays);
+      sellerUpdates.subscription_expires_at = nextSubscriptionExpiry;
     }
 
     if (plan.smsDays > 0) {
@@ -211,6 +241,25 @@ async function activateSellerFromOrder(db, reference, options = {}) {
       .where({ id: seller.id })
       .update(sellerUpdates);
 
+    // Sawazisha jedwali la wingas ili /admin na /superadmin zisome hali na expiry sawa
+    const matchedWinga = await findWingaByPhone(trx, seller.phone || order.phone);
+    if (matchedWinga) {
+      const wingaUpdates = {};
+      if (plan.baseDays > 0) {
+        wingaUpdates.status = 'active';
+        wingaUpdates.expiryDate = addDays(
+          matchedWinga.expiryDate || nextSubscriptionExpiry,
+          plan.baseDays
+        );
+      }
+      if (plan.smsDays > 0) {
+        wingaUpdates.sms_enabled = true;
+      }
+      if (Object.keys(wingaUpdates).length > 0) {
+        await trx('wingas').where({ id: matchedWinga.id }).update(wingaUpdates);
+      }
+    }
+
     const updatedOrder = await trx('billing_orders').where({ id: order.id }).first();
     const updatedSeller = await trx('sellers').where({ id: seller.id }).first();
 
@@ -227,7 +276,11 @@ async function activateSellerFromOrder(db, reference, options = {}) {
 async function confirmPayment(db, { reference, source = 'webhook', paidAmountTzs = null }) {
   const res = await activateSellerFromOrder(db, reference, { source, paidAmountTzs });
   if (!res.ok) {
-    throw new Error(res.reason === 'seller_not_found' ? 'Akaunti ya muuzaji haikupatikana.' : 'Oda ya malipo haikupatikana.');
+    throw new Error(
+      res.reason === 'seller_not_found'
+        ? 'Akaunti ya muuzaji haikupatikana.'
+        : 'Oda ya malipo haikupatikana.'
+    );
   }
   return res;
 }
@@ -256,11 +309,8 @@ async function sendSellerOrderSmsIfActive(db, sendSmsFn, order, winga) {
     return { sent: false, reason: 'missing_winga_phone' };
   }
 
-  const cleanPhone = normalizeTzPhone(winga.phone);
-  let seller = await db('sellers').where({ phone: cleanPhone }).first();
-  if (!seller && cleanPhone.startsWith('255')) {
-    seller = await db('sellers').where({ phone: '0' + cleanPhone.slice(3) }).first();
-  }
+  const variants = phoneLookupVariants(winga.phone);
+  const seller = await db('sellers').whereIn('phone', variants).first();
 
   if (!isSubscriptionActive(seller) || !isSmsAddonActive(seller)) {
     return { sent: false, reason: 'subscription_or_sms_inactive' };
