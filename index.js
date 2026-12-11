@@ -956,6 +956,31 @@ async function connectToWhatsApp() {
           continue;
         }
 
+        // 1b. Ask payment name on WhatsApp so Admin can verify & activate
+        const paymentKeywords = [
+          'nimelipia',
+          'nimeshalipa',
+          'malipo',
+          'lipa namba',
+          'nimefanya malipo',
+          'fungua akaunti',
+          'huisha akaunti',
+          'kifurushi'
+        ];
+        if (
+          !msg.key.fromMe &&
+          paymentKeywords.some(kw => lowerText.includes(kw))
+        ) {
+          await sock.sendMessage(remoteJid, {
+            text:
+              `💳 *UTHIBITISHO WA MALIPO*\n` +
+              `-----------------------------------\n` +
+              `Asante kwa kuwasiliana nasi.\n\n` +
+              `Tafadhali tuma *jina kamili la malipo* (jina lililotokea wakati wa kulipia *Lipa Yas 16819295 - HAMISI RAJABU MAPINDA*) pamoja na *namba ya simu ya akaunti yako* ili Admin ahakiki malipo na kukufungulia akaunti.`
+          });
+          continue;
+        }
+
         // 2. Order command via WhatsApp: !agiza / !order
         if (lowerText.startsWith('!agiza') || lowerText.startsWith('!order')) {
           console.log('📩 Incoming order message from:', remoteJid, '\n', text);
@@ -1099,6 +1124,22 @@ async function connectToWhatsApp() {
               continue;
             }
 
+            const productWinga = await db('wingas')
+              .where({ id: product.wingaId || 1 })
+              .first();
+
+            if (!productWinga || productWinga.status !== 'active') {
+              console.warn(
+                `[ORDER][BLOCKED] Bidhaa #${product.id} (${product.name}) ni ya Winga #${product.wingaId} ambaye status yake ni "${productWinga ? productWinga.status : 'missing'}".`
+              );
+              await sock.sendMessage(remoteJid, {
+                text:
+                  `⚠️ Samahani, duka la bidhaa *${product.name}* halipokei oda mpya kwa sasa (akaunti ipo nje ya huduma kwa muda). Tafadhali chagua bidhaa nyingine kwenye catalog:\n` +
+                  `${PUBLIC_URL}/catalog`
+              });
+              continue;
+            }
+
             const unitBuying = Number(product.buyingPrice || 0);
             const unitSelling = Number(product.sellingPrice || product.price || 0);
             const totalBuying = unitBuying * item.qty;
@@ -1139,14 +1180,18 @@ async function connectToWhatsApp() {
 
             await notifyWinga(newOrder, product);
 
-            const orderWinga = await db('wingas')
-              .where({ id: newOrder.wingaId })
-              .first();
-
-            if (orderWinga) {
-              sendSellerOrderSmsIfActive(db, sendSellerOrderSms, newOrder, orderWinga)
-                .then(smsRes => console.log(`[NOTIFY][SMS] Order #${newOrder.orderId}:`, smsRes))
-                .catch(err => console.error('[NOTIFY][SMS] Imeshindwa kutuma SMS:', err));
+            if (productWinga && productWinga.status === 'active' && isSmsEnabled(productWinga.sms_enabled)) {
+              sendSellerOrderSmsIfActive(db, sendSellerOrderSms, newOrder, productWinga)
+                .then(smsRes =>
+                  console.log(`[NOTIFY][SMS] Order #${newOrder.orderId}:`, smsRes)
+                )
+                .catch(err =>
+                  console.error('[NOTIFY][SMS] Imeshindwa kutuma SMS:', err)
+                );
+            } else {
+              console.log(
+                `[NOTIFY][SMS] Imerukwa kwa Order #${newOrder.orderId} — SMS imezimwa au Winga #${productWinga ? productWinga.id : newOrder.wingaId} hayupo active.`
+              );
             }
           }
 
@@ -1347,24 +1392,38 @@ app.get('/catalog', async (req, res) => {
     const allOrders = await db('orders').select('*');
     const allReviews = await db('reviews').select('*');
 
+    const activeWingas = wingas.filter(w => w.status === 'active');
+    const activeWingaIds = new Set(activeWingas.map(w => Number(w.id)));
+    const visibleProducts = allProducts.filter(p =>
+      activeWingaIds.has(Number(p.wingaId))
+    );
+
     const shopId = req.query.shop ? parseInt(req.query.shop, 10) : null;
-    let products = allProducts;
+    let products = visibleProducts;
     let shopName = 'Soko Letu (All Shops)';
+
     if (shopId && !Number.isNaN(shopId)) {
-      products = allProducts.filter(p => Number(p.wingaId) === shopId);
       const matchedWinga = wingas.find(w => Number(w.id) === shopId);
-      if (matchedWinga) {
-        shopName = `🛍️ Duka la ${matchedWinga.name}`;
-      } else {
+      if (!matchedWinga) {
         shopName = '⚠️ Duka halipatikani';
         products = [];
+      } else if (matchedWinga.status !== 'active') {
+        shopName = `⚠️ Duka la ${matchedWinga.name} limesitishwa kwa muda`;
+        products = [];
+      } else {
+        shopName = `🛍️ Duka la ${matchedWinga.name}`;
+        products = visibleProducts.filter(p => Number(p.wingaId) === shopId);
       }
     }
 
     const trackBtnUrl = shopId ? `/track?shop=${shopId}` : '/track';
     const botPhone = process.env.BOT_PHONE_NUMBER || '255678143403';
     const categories = [
-      ...new Set(allProducts.map(p => (p.category || 'General').trim()).filter(Boolean))
+      ...new Set(
+        visibleProducts
+          .map(p => (p.category || 'General').trim())
+          .filter(Boolean)
+      )
     ];
 
     const categoryOptions = categories
@@ -1373,14 +1432,14 @@ app.get('/catalog', async (req, res) => {
           `<option value="${escapeHtml(cat.toLowerCase())}">${escapeHtml(cat)}</option>`
       )
       .join('');
-    const shopOptions = wingas
+    const shopOptions = activeWingas
       .map(
         w =>
           `<option value="${w.id}" ${shopId === Number(w.id) ? 'selected' : ''}>${escapeHtml(w.name)} (${escapeHtml(w.location || 'Tanzania')})</option>`
       )
       .join('');
 
-    const catalogProductsMap = {};
+    const catalogProductsMap = {};                   
 
     let productCards = products
       .map(p => {
@@ -2485,14 +2544,14 @@ app.get('/admin', requireWinga, async (req, res) => {
 
   if (currentWinga && currentWinga.status === 'suspended') {
       const botPhoneRaw = (process.env.BOT_PHONE_NUMBER || '255678143403').replace(/\D/g, '');
-      const botDialPhone = botPhoneRaw.startsWith('255')
+      const adminCallDial = botPhoneRaw.startsWith('255')
         ? '0' + botPhoneRaw.slice(3)
         : botPhoneRaw;
       const lipaNamba = '16819295';
       const lipaName = 'HAMISI RAJABU MAPINDA';
-      const renewalMsg = encodeURIComponent(
-        `Habari Admin, nimelipia kifurushi kupitia Lipa Yas (${lipaNamba} - ${lipaName}) kwa ajili ya duka langu (${currentWinga.name} - ${currentWinga.phone}). Naomba unifungulie akaunti yangu.`
-      );
+      const plainTextNote = `Habari Admin, nimelipia kifurushi kupitia Lipa Yas (${lipaNamba} - ${lipaName}) kwa ajili ya duka langu (${currentWinga.name} - ${currentWinga.phone}). Naomba unifungulie akaunti yangu.`;
+      const smsHref = `sms:${adminCallDial}?body=${encodeURIComponent(plainTextNote)}`;
+      const whatsappHref = `https://wa.me/${botPhoneRaw}?text=${encodeURIComponent(plainTextNote)}`;
 
       return res.send(`
       <!DOCTYPE html>
@@ -2508,8 +2567,10 @@ app.get('/admin', requireWinga, async (req, res) => {
           h1 { color: #dc3545; font-size: 22px; margin-top: 0; }
           p { color: #555; font-size: 14px; line-height: 1.5; }
           .pay-box { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin: 14px 0; text-align: left; font-size: 13px; color: #0f172a; line-height: 1.6; }
-          .call-btn { background: #0f766e; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 8px; font-size: 15px; width: 100%; }
-          .whatsapp-btn { background: #25D366; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 10px; font-size: 15px; width: 100%; }
+          .action-btn { color: white; padding: 12px 18px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 8px; font-size: 14px; width: 100%; }
+          .call-btn { background: #0f766e; }
+          .sms-btn { background: #2563eb; }
+          .whatsapp-btn { background: #25D366; }
           .logout-link { display: block; margin-top: 18px; color: #007bff; text-decoration: none; font-size: 13px; }
         </style>
       </head>
@@ -2526,11 +2587,12 @@ app.get('/admin', requireWinga, async (req, res) => {
             <hr style="border:0;border-top:1px solid #cbd5e1;margin:10px 0;">
             <strong>📲 Lipa Namba (Lipa Yas):</strong> <span style="font-size:15px;font-weight:bold;">${escapeHtml(lipaNamba)}</span><br>
             <strong>👤 Jina la Lipa Namba:</strong> <strong>${escapeHtml(lipaName)}</strong><br>
-            <strong>📞 Baada ya Kulipia Piga Simu:</strong> <a href="tel:${escapeHtml(botDialPhone)}" style="font-weight:bold;color:#0f766e;text-decoration:none;">${escapeHtml(botDialPhone)}</a>
+            <strong>📞 Baada ya Kulipia Piga Simu:</strong> <a href="tel:${escapeHtml(adminCallDial)}" style="font-weight:bold;color:#0f766e;text-decoration:none;">${escapeHtml(adminCallDial)}</a>
           </div>
 
-          <a href="tel:${escapeHtml(botDialPhone)}" class="call-btn">📞 Piga Simu ya BOT (${escapeHtml(botDialPhone)})</a>
-          <a href="https://wa.me/${escapeHtml(botPhoneRaw)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" class="whatsapp-btn">💬 Tuma Ujumbe WhatsApp kwa Admin</a>
+          <a href="tel:${escapeHtml(adminCallDial)}" class="action-btn call-btn">📞 Piga Simu kwa Admin (${escapeHtml(adminCallDial)})</a>
+          <a href="${escapeHtml(smsHref)}" class="action-btn sms-btn">✉️ Tuma SMS ya Kawaida kwa Admin</a>
+          <a href="${escapeHtml(whatsappHref)}" target="_blank" rel="noopener noreferrer" class="action-btn whatsapp-btn">💬 Tuma Ujumbe WhatsApp kwa Admin</a>
           <a href="/logout" class="logout-link">Rudi Kwenye Login</a>
         </div>
       </body>
@@ -3667,13 +3729,23 @@ app.get('/superadmin', requireSuperAdmin, async (req, res) => {
       statusNotice = `<div style="background:#f8d7da;color:#721c24;border:1px solid #f5c6cb;padding:12px 16px;border-radius:8px;margin-bottom:15px;font-weight:bold;">❌ Password mpya lazima iwe na angalau herufi 6!</div>`;
     }
 
+    const now = new Date();
+    let sellersList = [];
+    try {
+      sellersList = await db('sellers').select('*');
+    } catch (sErr) {
+      sellersList = [];
+    }
+
     let wingaRows = wingas
       .map(w => {
         const wProducts = products.filter(p => Number(p.wingaId) === Number(w.id));
         const wOrders = orders.filter(o => Number(o.wingaId) === Number(w.id));
-        let wingaRevenue = 0,
-          wingaCost = 0,
-          completedOrders = 0;
+
+        let wingaRevenue = 0;
+        let wingaCost = 0;
+        let completedOrders = 0;
+
         wOrders.forEach(o => {
           if (o.status === 'Completed') {
             wingaRevenue += Number(o.sellingPrice || o.price || 0);
@@ -3681,17 +3753,50 @@ app.get('/superadmin', requireSuperAdmin, async (req, res) => {
             completedOrders++;
           }
         });
+
         const wingaProfit = wingaRevenue - wingaCost;
         platformTotalProfit += wingaProfit;
         platformTotalRevenue += wingaRevenue;
+
+        // Siku zilizobaki kabla akaunti haijawa suspended
+        let remainingDaysHtml = '<small style="color:#666;">Hakuna tarehe</small>';
+        if (w.expiryDate) {
+          const expDate = new Date(w.expiryDate);
+          if (!Number.isNaN(expDate.getTime())) {
+            const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+            if (w.status === 'suspended' || diffDays < 0) {
+              remainingDaysHtml = `<small style="color:#dc3545;font-weight:bold;">Suspended (${Math.abs(diffDays)} siku zimepita)</small>`;
+            } else if (diffDays === 0) {
+              remainingDaysHtml = `<small style="color:#d97706;font-weight:bold;">Inaisha leo</small>`;
+            } else {
+              const color = diffDays <= 5 ? '#d97706' : '#0f766e';
+              remainingDaysHtml = `<small style="color:${color};font-weight:bold;">Siku ${diffDays} zimebaki</small>`;
+            }
+          }
+        }
+
+        // Hali ya SMS na muda uliobaki (ikiwa rekodi ya sellers ina sms_expires_at)
+        const isSmsOn = isSmsEnabled(w.sms_enabled);
+        const matchedSeller = sellersList.find(s => isSamePhone(s.phone, w.phone));
+        let smsLabel = isSmsOn ? 'SMS: ON (Siku 30)' : 'SMS: OFF';
+
+        if (isSmsOn && matchedSeller && matchedSeller.sms_expires_at) {
+          const smsExp = new Date(matchedSeller.sms_expires_at);
+          if (!Number.isNaN(smsExp.getTime())) {
+            const smsDaysLeft = Math.ceil((smsExp.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+            smsLabel = smsDaysLeft > 0
+              ? `SMS: ON (${smsDaysLeft}d)`
+              : 'SMS: ON (Imeisha)';
+          }
+        }
 
         const statusBadge =
           w.status === 'active'
             ? `<span style="background:#28a745; color:white; padding:3px 7px; border-radius:12px; font-size:10px; font-weight:bold;">Active</span>`
             : `<span style="background:#dc3545; color:white; padding:3px 7px; border-radius:12px; font-size:10px; font-weight:bold;">Suspended</span>`;
-        const isSmsOn = isSmsEnabled(w.sms_enabled);
+
         const smsBadge = isSmsOn
-          ? `<span style="background:#0ea5e9; color:white; padding:3px 7px; border-radius:12px; font-size:10px; font-weight:bold;">SMS: ON</span>`
+          ? `<span style="background:#0ea5e9; color:white; padding:3px 7px; border-radius:12px; font-size:10px; font-weight:bold;">${escapeHtml(smsLabel)}</span>`
           : `<span style="background:#6c757d; color:white; padding:3px 7px; border-radius:12px; font-size:10px; font-weight:bold;">SMS: OFF</span>`;
 
         return `
@@ -3700,7 +3805,7 @@ app.get('/superadmin', requireSuperAdmin, async (req, res) => {
           <td>${escapeHtml(w.name)}<br><small style="color:#666;">📍 ${escapeHtml(w.location || 'Tanzania')}</small></td>
           <td>${escapeHtml(w.phone)}</td>
           <td>${statusBadge} ${smsBadge}</td>
-          <td>${w.expiryDate ? new Date(w.expiryDate).toLocaleDateString() : 'N/A'}</td>
+          <td>${w.expiryDate ? new Date(w.expiryDate).toLocaleDateString() : 'N/A'}<br>${remainingDaysHtml}</td>
           <td>${wProducts.length} items</td>
           <td>${completedOrders} orders</td>
           <td style="color:#28a745; font-weight:bold;">TSh ${wingaProfit.toLocaleString()}</td>
@@ -4057,6 +4162,30 @@ cron.schedule('0 8 * * *', async () => {
           });
           console.log(`[NOTIFY][CRON] Ukumbusho wa siku 3 umetumwa kwa Winga #${w.id}.`);
         } catch (e) {}
+      }
+    }
+
+    let sellersList = [];
+    try {
+      sellersList = await db('sellers').select('*');
+    } catch (sErr) {
+      sellersList = [];
+    }
+
+    for (const s of sellersList) {
+      if (isSmsEnabled(s.sms_enabled) && s.sms_expires_at) {
+        const smsExp = new Date(s.sms_expires_at);
+        if (!Number.isNaN(smsExp.getTime()) && now >= smsExp) {
+          await db('sellers').where({ id: s.id }).update({ sms_enabled: 0 });
+          const matchedWingas = wingas.filter(w => isSamePhone(w.phone, s.phone));
+          for (const mw of matchedWingas) {
+            await db('wingas').where({ id: mw.id }).update({ sms_enabled: false });
+            mw.sms_enabled = false;
+            console.log(
+              `[NOTIFY][CRON] Kifurushi cha SMS cha siku 30 kimeisha kwa Winga #${mw.id} (${mw.name}); sms_enabled imezimwa.`
+            );
+          }
+        }
       }
     }
   } catch (err) {

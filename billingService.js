@@ -144,6 +144,11 @@ async function createPendingBillingOrder(db, { phone, shopName, planCode }) {
   }
 
   const seller = await findOrCreateSellerByPhone(db, phone, shopName);
+  if (plan.code === 'sms_3k' && !isSubscriptionActive(seller)) {
+    throw new Error(
+      'Kifurushi cha SMS Add-on (TZS 3,000) kinapatikana tu kwa akaunti iliyolipia / iliyo hai ya TZS 10,000 (base_10k).'
+    );
+  }
   const reference = generateReference();
   const mode = getPaymentMode();
   const fallbackHash =

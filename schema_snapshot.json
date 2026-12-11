@@ -1,0 +1,655 @@
+{
+  "database": "defaultdb",
+  "exportedAt": "2026-12-11T08:35:11.341Z",
+  "totalTables": 8,
+  "tables": [
+    {
+      "table": "billing_orders",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": "auto_increment"
+        },
+        {
+          "name": "reference",
+          "type": "varchar(100)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "UNI",
+          "extra": ""
+        },
+        {
+          "name": "shop_name",
+          "type": "varchar(150)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "phone",
+          "type": "varchar(25)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "type": "varchar(150)",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "password_hash",
+          "type": "varchar(255)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "plan_code",
+          "type": "enum('base_10k','sms_3k','combo_13k')",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "amount_tzs",
+          "type": "int",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "type": "enum('pending','paid','failed')",
+          "nullable": false,
+          "defaultValue": "pending",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "seller_id",
+          "type": "int",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "MUL",
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "type": "datetime",
+          "nullable": true,
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "key": "",
+          "extra": "DEFAULT_GENERATED"
+        },
+        {
+          "name": "paid_at",
+          "type": "datetime",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        }
+      ]
+    },
+    {
+      "table": "orders",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int unsigned",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": "auto_increment"
+        },
+        {
+          "name": "orderId",
+          "type": "int",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "UNI",
+          "extra": ""
+        },
+        {
+          "name": "wingaId",
+          "type": "int unsigned",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "MUL",
+          "extra": ""
+        },
+        {
+          "name": "productName",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "customerName",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": "Customer",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "buyingPrice",
+          "type": "decimal(10,2)",
+          "nullable": true,
+          "defaultValue": "0.00",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "sellingPrice",
+          "type": "decimal(10,2)",
+          "nullable": true,
+          "defaultValue": "0.00",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "totalAmount",
+          "type": "decimal(10,2)",
+          "nullable": true,
+          "defaultValue": "0.00",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "customerPhone",
+          "type": "varchar(50)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "location",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": "Haikutajwa",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "items",
+          "type": "text",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "type": "varchar(50)",
+          "nullable": true,
+          "defaultValue": "Pending",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "senderJid",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "date",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "productId",
+          "type": "int unsigned",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        }
+      ]
+    },
+    {
+      "table": "password_resets",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int unsigned",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": "auto_increment"
+        },
+        {
+          "name": "phone",
+          "type": "varchar(50)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "otp",
+          "type": "varchar(6)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "expiresAt",
+          "type": "timestamp",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "createdAt",
+          "type": "timestamp",
+          "nullable": true,
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "key": "",
+          "extra": "DEFAULT_GENERATED"
+        }
+      ]
+    },
+    {
+      "table": "products",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int unsigned",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": "auto_increment"
+        },
+        {
+          "name": "wingaId",
+          "type": "int unsigned",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "MUL",
+          "extra": ""
+        },
+        {
+          "name": "name",
+          "type": "varchar(255)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "buyingPrice",
+          "type": "decimal(10,2)",
+          "nullable": true,
+          "defaultValue": "0.00",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "sellingPrice",
+          "type": "decimal(10,2)",
+          "nullable": true,
+          "defaultValue": "0.00",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "price",
+          "type": "decimal(10,2)",
+          "nullable": true,
+          "defaultValue": "0.00",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "category",
+          "type": "varchar(100)",
+          "nullable": true,
+          "defaultValue": "General",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "size",
+          "type": "varchar(50)",
+          "nullable": true,
+          "defaultValue": "Standard",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "stock",
+          "type": "int",
+          "nullable": true,
+          "defaultValue": "10",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "imageUrl",
+          "type": "text",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "imageLocalPath",
+          "type": "text",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "images",
+          "type": "json",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "imageLocalPaths",
+          "type": "json",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "dateAdded",
+          "type": "timestamp",
+          "nullable": true,
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "key": "",
+          "extra": "DEFAULT_GENERATED"
+        },
+        {
+          "name": "colors",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": "Kama pichani",
+          "key": "",
+          "extra": ""
+        }
+      ]
+    },
+    {
+      "table": "reviews",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int unsigned",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": "auto_increment"
+        },
+        {
+          "name": "orderId",
+          "type": "int",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "rating",
+          "type": "int",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "comment",
+          "type": "text",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "date",
+          "type": "timestamp",
+          "nullable": true,
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "key": "",
+          "extra": "DEFAULT_GENERATED"
+        }
+      ]
+    },
+    {
+      "table": "sellers",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": "auto_increment"
+        },
+        {
+          "name": "shop_name",
+          "type": "varchar(150)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "phone",
+          "type": "varchar(25)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "UNI",
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "type": "varchar(150)",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "password_hash",
+          "type": "varchar(255)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "plan_code",
+          "type": "varchar(30)",
+          "nullable": false,
+          "defaultValue": "base_10k",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "subscription_status",
+          "type": "enum('pending_payment','active','expired')",
+          "nullable": false,
+          "defaultValue": "pending_payment",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "subscription_expires_at",
+          "type": "datetime",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "sms_enabled",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "defaultValue": "0",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "sms_expires_at",
+          "type": "datetime",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "type": "datetime",
+          "nullable": true,
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "key": "",
+          "extra": "DEFAULT_GENERATED"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime",
+          "nullable": true,
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "key": "",
+          "extra": "DEFAULT_GENERATED on update CURRENT_TIMESTAMP"
+        }
+      ]
+    },
+    {
+      "table": "stats",
+      "columns": [
+        {
+          "name": "key",
+          "type": "varchar(50)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": ""
+        },
+        {
+          "name": "value",
+          "type": "int",
+          "nullable": true,
+          "defaultValue": "0",
+          "key": "",
+          "extra": ""
+        }
+      ]
+    },
+    {
+      "table": "wingas",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int unsigned",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "PRI",
+          "extra": "auto_increment"
+        },
+        {
+          "name": "name",
+          "type": "varchar(255)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "phone",
+          "type": "varchar(50)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "UNI",
+          "extra": ""
+        },
+        {
+          "name": "password",
+          "type": "varchar(255)",
+          "nullable": false,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "type": "varchar(50)",
+          "nullable": true,
+          "defaultValue": "active",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "expiryDate",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": null,
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "dateAdded",
+          "type": "timestamp",
+          "nullable": true,
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "key": "",
+          "extra": "DEFAULT_GENERATED"
+        },
+        {
+          "name": "sms_enabled",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "defaultValue": "0",
+          "key": "",
+          "extra": ""
+        },
+        {
+          "name": "location",
+          "type": "varchar(255)",
+          "nullable": true,
+          "defaultValue": "Tanzania",
+          "key": "",
+          "extra": ""
+        }
+      ]
+    }
+  ]
+}
