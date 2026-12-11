@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-
+const bcrypt = require('bcryptjs');
 const BILLING_PLANS = {
   base_10k: {
     code: 'base_10k',
@@ -100,9 +100,15 @@ async function findOrCreateSellerByPhone(db, phone, shopName = '') {
       matchedWinga.status === 'active' &&
       (!validWingaExpiry || validWingaExpiry > new Date());
 
+    const defaultPasswordHash = await bcrypt.hash(
+      crypto.randomBytes(12).toString('hex'),
+      10
+    );
+
     const [id] = await db('sellers').insert({
       phone: cleanPhone,
       shop_name: fallbackName,
+      password_hash: matchedWinga?.password || defaultPasswordHash,
       subscription_status: isActiveFromWinga ? 'active' : 'expired',
       subscription_expires_at: validWingaExpiry,
       sms_enabled: matchedWinga?.sms_enabled ? 1 : 0,
@@ -110,7 +116,6 @@ async function findOrCreateSellerByPhone(db, phone, shopName = '') {
     });
     seller = await db('sellers').where({ id }).first();
   } else if (matchedWinga) {
-    // Sawazisha tarehe ya kuisha ikiwa winga ana tarehe halali na seller hana au ana ya nyuma zaidi
     const wingaExpiry = matchedWinga.expiryDate ? new Date(matchedWinga.expiryDate) : null;
     const sellerExpiry = seller.subscription_expires_at ? new Date(seller.subscription_expires_at) : null;
     if (
