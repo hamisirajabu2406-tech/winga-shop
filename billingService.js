@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const PLANS = {
+const BILLING_PLANS = {
   base_10k: {
     code: 'base_10k',
     label: 'Akaunti ya Mwezi (Siku 30)',
@@ -24,7 +24,9 @@ const PLANS = {
   }
 };
 
-function normalizePhone(raw) {
+const PLANS = BILLING_PLANS;
+
+function normalizeTzPhone(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('255') && digits.length >= 12) return digits;
@@ -34,6 +36,8 @@ function normalizePhone(raw) {
   }
   return digits;
 }
+
+const normalizePhone = normalizeTzPhone;
 
 function getPaymentMode() {
   return String(process.env.PAYMENT_MODE || 'simulator').trim().toLowerCase();
@@ -53,7 +57,7 @@ function generateReference() {
 }
 
 async function findOrCreateSellerByPhone(db, phone, shopName = '') {
-  const cleanPhone = normalizePhone(phone);
+  const cleanPhone = normalizeTzPhone(phone);
   if (!cleanPhone) {
     throw new Error('Namba ya simu si sahihi.');
   }
@@ -81,8 +85,8 @@ async function findOrCreateSellerByPhone(db, phone, shopName = '') {
   return seller;
 }
 
-async function initiatePayment(db, { phone, shopName, planCode }) {
-  const plan = PLANS[planCode];
+async function createPendingBillingOrder(db, { phone, shopName, planCode }) {
+  const plan = BILLING_PLANS[planCode];
   if (!plan) {
     throw new Error('Kifurushi kilichochaguliwa hakitambuliki.');
   }
@@ -109,39 +113,54 @@ async function initiatePayment(db, { phone, shopName, planCode }) {
     ok: true,
     mode,
     reference,
+    phone: seller.phone,
+    plan,
+    amountTzs: plan.amountTzs,
     order,
-    seller,
+    seller
+  };
+}
+
+async function initiatePayment(db, payload) {
+  const created = await createPendingBillingOrder(db, payload);
+  return {
+    ...created,
     pushPrompt:
-      mode === 'simulator'
-        ? `Ombi la malipo (TZS ${plan.amountTzs.toLocaleString()}) limetengenezwa kwa ref ${reference}. Hali: pending (halijathibitishwa bado).`
-        : `Ombi la malipo (TZS ${plan.amountTzs.toLocaleString()}) limetumwa kwenye namba ${seller.phone}. Kamilisha malipo kwenye simu yako.`
+      created.mode === 'simulator'
+        ? `Ombi la malipo (TZS ${created.amountTzs.toLocaleString()}) limetengenezwa kwa ref ${created.reference}. Hali: pending (halijathibitishwa bado).`
+        : `Ombi la malipo (TZS ${created.amountTzs.toLocaleString()}) limetumwa kwenye namba ${created.phone}. Kamilisha malipo kwenye simu yako.`
   };
 }
 
 /**
- * Inathibitisha malipo rasmi na kusasisha muda wa muuzaji.
- * source: 'simulator' | 'webhook'
+ * Inathibitisha oda ya malipo ndani ya transaction:
+ * - Kama tayari ina status === 'paid', inarudisha { ok: true, alreadyProcessed: true, order, seller } bila kuongeza siku tena.
+ * - Inasogeza mbele subscription_expires_at / sms_expires_at na kuweka subscription_status = 'active'.
  */
-async function confirmPayment(db, { reference, source = 'webhook', paidAmountTzs = null }) {
-  if (!reference) {
+async function activateSellerFromOrder(db, reference, options = {}) {
+  const cleanRef = String(reference || '').trim();
+  if (!cleanRef) {
     throw new Error('Reference ya malipo inahitajika.');
   }
 
+  const { source = 'webhook', paidAmountTzs = null } = options;
+
   return await db.transaction(async trx => {
-    const order = await trx('billing_orders').where({ reference: String(reference).trim() }).first();
+    const order = await trx('billing_orders').where({ reference: cleanRef }).first();
     if (!order) {
-      throw new Error('Oda ya malipo haikupatikana.');
+      return { ok: false, reason: 'order_not_found' };
     }
 
     const seller = await trx('sellers').where({ id: order.seller_id }).first();
     if (!seller) {
-      throw new Error('Akaunti ya muuzaji haikupatikana.');
+      return { ok: false, reason: 'seller_not_found' };
     }
 
-    // Idempotency: kama tayari imelipwa, usiongeze siku tena
+    // Idempotency guard: kama tayari imelipwa, usiongeze siku tena
     if (order.status === 'paid') {
       return {
         ok: true,
+        alreadyProcessed: true,
         alreadyPaid: true,
         order,
         seller
@@ -152,21 +171,21 @@ async function confirmPayment(db, { reference, source = 'webhook', paidAmountTzs
       throw new Error(`Hali ya oda (${order.status}) hairuhusu uthibitisho.`);
     }
 
-    // Ikija kupitia webhook ya malipo halisi, hakikisha kiasi kilicholipwa hakipungui
     if (source === 'webhook' && paidAmountTzs !== null && paidAmountTzs !== undefined) {
       const paid = Number(paidAmountTzs);
       const expected = Number(order.amount_tzs);
-      if (Number.isFinite(paid) && paid < expected) {
-        throw new Error(`Kiasi kilicholipwa (TZS ${paid}) ni kidogo kuliko kinachohitajika (TZS ${expected}).`);
+      if (Number.isFinite(paid) && paid > 0 && paid < expected) {
+        throw new Error(`Kiasi kilicholipwa (TZS ${paid}) ni kidogo kuliko TZS ${expected}.`);
       }
     }
 
-    const plan = PLANS[order.plan_code];
+    const plan = BILLING_PLANS[order.plan_code];
     if (!plan) {
       throw new Error('Kifurushi cha oda hakitambuliki.');
     }
 
     const sellerUpdates = {
+      plan_code: plan.code,
       updated_at: new Date()
     };
 
@@ -197,11 +216,20 @@ async function confirmPayment(db, { reference, source = 'webhook', paidAmountTzs
 
     return {
       ok: true,
+      alreadyProcessed: false,
       alreadyPaid: false,
       order: updatedOrder,
       seller: updatedSeller
     };
   });
+}
+
+async function confirmPayment(db, { reference, source = 'webhook', paidAmountTzs = null }) {
+  const res = await activateSellerFromOrder(db, reference, { source, paidAmountTzs });
+  if (!res.ok) {
+    throw new Error(res.reason === 'seller_not_found' ? 'Akaunti ya muuzaji haikupatikana.' : 'Oda ya malipo haikupatikana.');
+  }
+  return res;
 }
 
 function isSubscriptionActive(seller) {
@@ -228,7 +256,7 @@ async function sendSellerOrderSmsIfActive(db, sendSmsFn, order, winga) {
     return { sent: false, reason: 'missing_winga_phone' };
   }
 
-  const cleanPhone = normalizePhone(winga.phone);
+  const cleanPhone = normalizeTzPhone(winga.phone);
   let seller = await db('sellers').where({ phone: cleanPhone }).first();
   if (!seller && cleanPhone.startsWith('255')) {
     seller = await db('sellers').where({ phone: '0' + cleanPhone.slice(3) }).first();
@@ -247,10 +275,14 @@ async function sendSellerOrderSmsIfActive(db, sendSmsFn, order, winga) {
 }
 
 module.exports = {
+  BILLING_PLANS,
   PLANS,
+  normalizeTzPhone,
   normalizePhone,
   getPaymentMode,
+  createPendingBillingOrder,
   initiatePayment,
+  activateSellerFromOrder,
   confirmPayment,
   isSubscriptionActive,
   isSmsAddonActive,
