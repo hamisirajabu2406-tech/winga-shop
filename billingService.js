@@ -146,12 +146,19 @@ async function createPendingBillingOrder(db, { phone, shopName, planCode }) {
   const seller = await findOrCreateSellerByPhone(db, phone, shopName);
   const reference = generateReference();
   const mode = getPaymentMode();
+  const fallbackHash =
+    seller.password_hash ||
+    (await bcrypt.hash(crypto.randomBytes(12).toString('hex'), 10));
 
   const orderPayload = {
     reference,
     seller_id: seller.id,
-    shop_name: (shopName && String(shopName).trim()) || seller.shop_name || `Duka ${seller.phone.slice(-4)}`,
+    shop_name:
+      (shopName && String(shopName).trim()) ||
+      seller.shop_name ||
+      `Duka ${seller.phone.slice(-4)}`,
     phone: seller.phone,
+    password_hash: fallbackHash,
     plan_code: plan.code,
     amount_tzs: plan.amountTzs,
     status: 'pending',
