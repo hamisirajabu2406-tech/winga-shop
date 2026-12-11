@@ -35,7 +35,11 @@ try {
   sendSellerOrderSms = null;
 }
 
+
 const app = express();
+app.use(['/renew', '/renew.html'], (req, res) => {
+  return res.status(404).send('Ukurasa haupatikani.');
+});
 app.use(express.static(path.join(__dirname, 'public')));
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_URL = (
@@ -2479,12 +2483,17 @@ app.get('/admin', requireWinga, async (req, res) => {
     const currentWinga = await db('wingas').where({ id: req.session.wingaId }).first();
     const botPhone = process.env.BOT_PHONE_NUMBER || '255678143403';
 
-   if (currentWinga && currentWinga.status === 'suspended') {
-      const sellerPhoneParam = encodeURIComponent(currentWinga.phone || '');
-      const renewUrl = `/renew.html${sellerPhoneParam ? `?phone=${sellerPhoneParam}` : ''}`;
+  if (currentWinga && currentWinga.status === 'suspended') {
+      const botPhoneRaw = (process.env.BOT_PHONE_NUMBER || '255678143403').replace(/\D/g, '');
+      const botDialPhone = botPhoneRaw.startsWith('255')
+        ? '0' + botPhoneRaw.slice(3)
+        : botPhoneRaw;
+      const lipaNamba = '16819295';
+      const lipaName = 'HAMISI RAJABU MAPINDA';
       const renewalMsg = encodeURIComponent(
-        `Habari Admin, nimefanya malipo ya siku 30 ya duka langu (${currentWinga.name} - ${currentWinga.phone}). Naomba unifungulie akaunti yangu.`
+        `Habari Admin, nimelipia kifurushi kupitia Lipa Yas (${lipaNamba} - ${lipaName}) kwa ajili ya duka langu (${currentWinga.name} - ${currentWinga.phone}). Naomba unifungulie akaunti yangu.`
       );
+
       return res.send(`
       <!DOCTYPE html>
       <html lang="sw">
@@ -2495,10 +2504,11 @@ app.get('/admin', requireWinga, async (req, res) => {
         <style>
           * { box-sizing: border-box; }
           body { font-family: sans-serif; background: #f8f9fa; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; text-align: center; }
-          .box { background: white; padding: 30px 22px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 420px; width: 100%; }
+          .box { background: white; padding: 28px 22px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 440px; width: 100%; }
           h1 { color: #dc3545; font-size: 22px; margin-top: 0; }
           p { color: #555; font-size: 14px; line-height: 1.5; }
-          .renew-btn { background: #0f766e; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 12px; font-size: 15px; width: 100%; }
+          .pay-box { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin: 14px 0; text-align: left; font-size: 13px; color: #0f172a; line-height: 1.6; }
+          .call-btn { background: #0f766e; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 8px; font-size: 15px; width: 100%; }
           .whatsapp-btn { background: #25D366; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 10px; font-size: 15px; width: 100%; }
           .logout-link { display: block; margin-top: 18px; color: #007bff; text-decoration: none; font-size: 13px; }
         </style>
@@ -2507,9 +2517,20 @@ app.get('/admin', requireWinga, async (req, res) => {
         <div class="box">
           <h1>⚠️ Akaunti Imesitishwa</h1>
           <p>Muda wako wa siku 30 za matumizi umekwisha. Hauruhusiwi kuingiza bidhaa mpya au kupokea oda mpya mpaka pale akaunti itakapohuishwa.</p>
-          <p>Lipia kifurushi chako moja kwa moja (<strong>base_10k</strong>, <strong>sms_3k</strong>, au <strong>combo_13k</strong>) ili kuirejesha akaunti hewani mara moja, au wasiliana na Admin ikihitajika.</p>
-          <a href="${escapeHtml(renewUrl)}" class="renew-btn">💳 Lipia / Huisha Akaunti Sasa</a>
-          <a href="https://wa.me/${escapeHtml(botPhone)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" class="whatsapp-btn">💬 Wasiliana na Admin (WhatsApp)</a>
+
+          <div class="pay-box">
+            <strong>💳 Chagua Kifurushi cha Siku 30:</strong><br>
+            • <strong>TZS 10,000</strong> — Akaunti ya Mwezi (<code>base_10k</code>)<br>
+            • <strong>TZS 13,000</strong> — Akaunti + SMS Add-on (<code>combo_13k</code>)<br>
+            <small style="color:#475569;">*Ukishalipia kifurushi cha <strong>TZS 10,000</strong>, utapata sehemu ya kulipia <strong>SMS Add-on ya TZS 3,000</strong> (<code>sms_3k</code>) kwa siku 30.</small>
+            <hr style="border:0;border-top:1px solid #cbd5e1;margin:10px 0;">
+            <strong>📲 Lipa Namba (Lipa Yas):</strong> <span style="font-size:15px;font-weight:bold;">${escapeHtml(lipaNamba)}</span><br>
+            <strong>👤 Jina la Lipa Namba:</strong> <strong>${escapeHtml(lipaName)}</strong><br>
+            <strong>📞 Baada ya Kulipia Piga Simu:</strong> <a href="tel:${escapeHtml(botDialPhone)}" style="font-weight:bold;color:#0f766e;text-decoration:none;">${escapeHtml(botDialPhone)}</a>
+          </div>
+
+          <a href="tel:${escapeHtml(botDialPhone)}" class="call-btn">📞 Piga Simu ya BOT (${escapeHtml(botDialPhone)})</a>
+          <a href="https://wa.me/${escapeHtml(botPhoneRaw)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" class="whatsapp-btn">💬 Tuma Ujumbe WhatsApp kwa Admin</a>
           <a href="/logout" class="logout-link">Rudi Kwenye Login</a>
         </div>
       </body>
@@ -2538,18 +2559,20 @@ app.get('/admin', requireWinga, async (req, res) => {
         year: 'numeric'
       });
 
-      if (daysLeft <= 5) {
-        const sellerPhoneParam = encodeURIComponent(currentWinga?.phone || '');
-        const renewUrl = `/renew.html${sellerPhoneParam ? `?phone=${sellerPhoneParam}` : ''}`;
+     if (daysLeft <= 5) {
+        const botPhoneRaw = (process.env.BOT_PHONE_NUMBER || '255678143403').replace(/\D/g, '');
+        const botDialPhone = botPhoneRaw.startsWith('255')
+          ? '0' + botPhoneRaw.slice(3)
+          : botPhoneRaw;
         const renewalMsg = encodeURIComponent(
-          `Habari Admin, naomba niongezewe siku 30 za duka langu (${currentWinga.name}).`
+          `Habari Admin, nimelipia malipo ya siku 30 kupitia Lipa Yas 16819295 (HAMISI RAJABU MAPINDA) kwa ajili ya duka langu (${currentWinga.name}). Naomba niongezewe siku.`
         );
         subscriptionBanner = `
         <div style="background: #fff3cd; color: #856404; border: 1px solid #ffeeba; padding: 12px; border-radius: 8px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px;">
-          <span>⚠️ Umebakisha <strong>siku ${daysLeft > 0 ? daysLeft : 0}</strong> (Inaisha: ${formattedExpiry}). Huisha akaunti yako mapema ili kuepuka kusitishwa!</span>
+          <span>⚠️ Umebakisha <strong>siku ${daysLeft > 0 ? daysLeft : 0}</strong> (Inaisha: ${formattedExpiry}). Lipa kupitia <strong>Lipa Yas 16819295 (HAMISI RAJABU MAPINDA)</strong> (TZS 10,000 au TZS 13,000) kisha piga <strong>${escapeHtml(botDialPhone)}</strong>.</span>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <a href="${escapeHtml(renewUrl)}" style="background: #0f766e; color: white; padding: 6px 12px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold;">💳 Huisha Sasa</a>
-            <a href="https://wa.me/${escapeHtml(botPhone)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" style="background: #25D366; color: white; padding: 6px 12px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold;">💬 Ongeza Siku WhatsApp</a>
+            <a href="tel:${escapeHtml(botDialPhone)}" style="background: #0f766e; color: white; padding: 6px 12px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold;">📞 Piga ${escapeHtml(botDialPhone)}</a>
+            <a href="https://wa.me/${escapeHtml(botPhoneRaw)}?text=${renewalMsg}" target="_blank" rel="noopener noreferrer" style="background: #25D366; color: white; padding: 6px 12px; border-radius: 5px; text-decoration: none; font-size: 12px; font-weight: bold;">💬 WhatsApp</a>
           </div>
         </div>`;
       } else {

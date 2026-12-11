@@ -31,7 +31,7 @@
       padding: 12px 14px;
       border-radius: 10px;
       font-size: 14px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
     .alert-active {
       background: #ecfdf5;
@@ -40,10 +40,20 @@
       padding: 12px 14px;
       border-radius: 10px;
       font-size: 14px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
+    }
+    .lipa-info {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.55;
+      margin-bottom: 16px;
     }
     h1 { margin: 0 0 6px; font-size: 20px; }
-    p.sub { margin: 0 0 18px; color: #475569; font-size: 14px; }
+    p.sub { margin: 0 0 16px; color: #475569; font-size: 14px; }
     label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
     input[type="text"] {
       width: 100%;
@@ -53,7 +63,7 @@
       font-size: 15px;
       margin-bottom: 14px;
     }
-    .plans { display: grid; gap: 10px; margin-bottom: 16px; }
+    .plans { display: grid; gap: 10px; margin-bottom: 14px; }
     .plan-option {
       display: flex;
       justify-content: space-between;
@@ -72,6 +82,14 @@
     .plan-title { font-weight: 700; font-size: 14px; }
     .plan-desc { font-size: 12px; color: #475569; margin-top: 2px; }
     .plan-price { font-weight: 700; color: #0f766e; font-size: 14px; white-space: nowrap; }
+    .sms-addon-box {
+      display: none;
+      background: #f0fdf4;
+      border: 1.5px solid #86efac;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 16px;
+    }
     button {
       width: 100%;
       padding: 12px;
@@ -110,7 +128,13 @@
     </div>
 
     <h1>Huisha Akaunti ya Muuzaji</h1>
-    <p class="sub">Chagua kifurushi ili kuanzisha ombi la malipo. Akaunti itahuishwa baada ya malipo kuthibitishwa.</p>
+    <p class="sub">Chagua kifurushi cha siku 30 (TZS 10,000 au TZS 13,000). Ukishalipia, piga namba ya BOT ili akaunti ifunguliwe.</p>
+
+    <div class="lipa-info">
+      <strong>📲 Lipa Namba (Lipa Yas):</strong> <strong>16819295</strong><br>
+      <strong>👤 Jina la Lipa Namba:</strong> <strong>HAMISI RAJABU MAPINDA</strong><br>
+      <strong>📞 Piga Simu ya BOT Baada ya Kulipa:</strong> <a id="botCallLink" href="tel:0678143403" style="font-weight:700;color:#1e3a8a;text-decoration:none;">0678143403</a>
+    </div>
 
     <label for="phoneInput">Namba ya Simu ya Muuzaji</label>
     <input id="phoneInput" type="text" value="0678143403" placeholder="Mfano: 0678143403" />
@@ -118,7 +142,7 @@
     <label for="shopNameInput">Jina la Duka (hiari)</label>
     <input id="shopNameInput" type="text" placeholder="Mfano: Duka la Kariakoo" />
 
-    <label>Chagua Kifurushi</label>
+    <label>Chagua Kifurushi (Chaguo 2)</label>
     <div class="plans" id="plansList">
       <label class="plan-option active">
         <span>
@@ -131,15 +155,6 @@
 
       <label class="plan-option">
         <span>
-          <input type="radio" name="planCode" value="sms_3k" />
-          <span class="plan-title">SMS Add-on ya Oda Mpya (sms_3k)</span>
-          <div class="plan-desc">Inawasha arifa za SMS kwa siku 30</div>
-        </span>
-        <span class="plan-price">TZS 3,000</span>
-      </label>
-
-      <label class="plan-option">
-        <span>
           <input type="radio" name="planCode" value="combo_13k" />
           <span class="plan-title">Akaunti + SMS Add-on (combo_13k)</span>
           <div class="plan-desc">Akaunti ya siku 30 pamoja na SMS add-on</div>
@@ -148,7 +163,18 @@
       </label>
     </div>
 
-    <button id="payBtn" class="btn-primary" type="button">Lipia Sasa</button>
+    <div id="smsAddonBox" class="sms-addon-box">
+      <label class="plan-option" style="margin:0; background:#ffffff;">
+        <span>
+          <input type="radio" name="planCode" value="sms_3k" id="smsAddonRadio" />
+          <span class="plan-title">SMS Add-on ya Oda Mpya (sms_3k)</span>
+          <div class="plan-desc">Kwa muuzaji aliyelipia TZS 10,000 — inawasha SMS kwa siku 30</div>
+        </span>
+        <span class="plan-price">TZS 3,000</span>
+      </label>
+    </div>
+
+    <button id="payBtn" class="btn-primary" type="button">Weka Ombi la Malipo</button>
     <button id="checkBtn" class="btn-secondary" type="button">Angalia Hali ya Akaunti</button>
 
     <div id="statusBox" class="status-box"></div>
@@ -161,21 +187,25 @@
     const checkBtn = document.getElementById('checkBtn');
     const statusBox = document.getElementById('statusBox');
     const topAlert = document.getElementById('topAlert');
-    const planOptions = document.querySelectorAll('.plan-option');
+    const smsAddonBox = document.getElementById('smsAddonBox');
+    const botCallLink = document.getElementById('botCallLink');
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('phone')) {
       phoneInput.value = params.get('phone');
     }
 
-    planOptions.forEach((opt) => {
-      opt.addEventListener('click', () => {
-        planOptions.forEach((el) => el.classList.remove('active'));
-        opt.classList.add('active');
-        const radio = opt.querySelector('input[type="radio"]');
-        if (radio) radio.checked = true;
+    function bindPlanOptionClicks() {
+      document.querySelectorAll('.plan-option').forEach((opt) => {
+        opt.addEventListener('click', () => {
+          document.querySelectorAll('.plan-option').forEach((el) => el.classList.remove('active'));
+          opt.classList.add('active');
+          const radio = opt.querySelector('input[type="radio"]');
+          if (radio) radio.checked = true;
+        });
       });
-    });
+    }
+    bindPlanOptionClicks();
 
     function syncTopAlert(isActive, subExpText) {
       if (isActive) {
@@ -187,7 +217,7 @@
       } else {
         topAlert.className = 'alert-suspended';
         topAlert.innerHTML =
-          `<strong>Akaunti Imesitishwa / Muda Umeisha:</strong> Kipindi cha siku 30 kimeisha au akaunti ipo <em>suspended</em>. Anzisha ombi la malipo hapa chini.`;
+          `<strong>Akaunti Imesitishwa / Muda Umeisha:</strong> Kipindi cha siku 30 kimeisha au akaunti ipo <em>suspended</em>. Lipia kupitia <strong>Lipa Yas 16819295 (HAMISI RAJABU MAPINDA)</strong> kisha piga simu ya BOT.`;
       }
     }
 
@@ -200,6 +230,19 @@
     function getSelectedPlan() {
       const checked = document.querySelector('input[name="planCode"]:checked');
       return checked ? checked.value : 'base_10k';
+    }
+
+    async function loadBotContact() {
+      try {
+        const res = await fetch('/bot-status');
+        const data = await res.json();
+        const raw = String(data.botPhone || '255678143403').replace(/\D/g, '');
+        const dial = raw.startsWith('255') ? '0' + raw.slice(3) : raw;
+        if (dial) {
+          botCallLink.href = `tel:${dial}`;
+          botCallLink.textContent = dial;
+        }
+      } catch (e) {}
     }
 
     async function checkSellerStatus() {
@@ -215,6 +258,7 @@
         const data = await res.json();
 
         if (!res.ok || !data.ok) {
+          smsAddonBox.style.display = 'none';
           syncTopAlert(false, '');
           showMessage(data.error || 'Akaunti haijapatikana.', 'err');
           return;
@@ -229,10 +273,22 @@
           : 'Hakuna';
         const isActive = s.subscription_status === 'active';
 
+        // Onyesha sehemu ya SMS Add-on TZS 3,000 kama muuzaji ana akaunti hai ya msingi (base_10k)
+        if (isActive && s.plan_code === 'base_10k') {
+          smsAddonBox.style.display = 'block';
+        } else {
+          smsAddonBox.style.display = 'none';
+          if (getSelectedPlan() === 'sms_3k') {
+            const baseRadio = document.querySelector('input[name="planCode"][value="base_10k"]');
+            if (baseRadio) baseRadio.checked = true;
+          }
+        }
+
         syncTopAlert(isActive, s.subscription_expires_at ? subExp : '');
 
         showMessage(
           `<strong>Duka:</strong> ${s.shop_name || '-'} (${s.phone})<br>` +
+          `<strong>Kifurushi:</strong> ${s.plan_code || '-'}<br>` +
           `<strong>Hali ya Subscription:</strong> ${s.subscription_status} (Mwisho: ${subExp})<br>` +
           `<strong>SMS Add-on:</strong> ${Number(s.sms_enabled) === 1 ? 'Active' : 'Inactive'} (Mwisho: ${smsExp})`,
           isActive ? 'ok' : 'warn'
@@ -255,7 +311,7 @@
       }
 
       payBtn.disabled = true;
-      payBtn.textContent = 'Inatuma ombi la malipo...';
+      payBtn.textContent = 'Inahifadhi ombi...';
 
       try {
         const initRes = await fetch('/api/billing/initiate', {
@@ -270,25 +326,26 @@
           return;
         }
 
-        // Haithibitishi wala kuongeza siku kabla ya malipo halisi kuthibitishwa
+        const callNum = botCallLink.textContent || '0678143403';
         showMessage(
-          `<strong>Ombi la Malipo Limeanzishwa (Pending):</strong><br>` +
+          `<strong>Ombi Limehifadhiwa (Pending):</strong><br>` +
           `Reference: <code>${initData.reference}</code><br>` +
-          `Kifurushi: <strong>${planCode}</strong><br>` +
-          `${initData.pushPrompt || 'Kamilisha malipo kwenye simu yako, kisha bofya "Angalia Hali ya Akaunti".'}`,
+          `Kifurushi: <strong>${planCode}</strong> (TZS ${Number(initData.amountTzs || 0).toLocaleString()})<br>` +
+          `Lipia kupitia <strong>Lipa Yas: 16819295 (HAMISI RAJABU MAPINDA)</strong>, kisha piga simu ya BOT <strong><a href="tel:${callNum}">${callNum}</a></strong> ili akaunti ifunguliwe.`,
           'warn'
         );
       } catch (err) {
         showMessage(`Hitilafu: ${err.message}`, 'err');
       } finally {
         payBtn.disabled = false;
-        payBtn.textContent = 'Lipia Sasa';
+        payBtn.textContent = 'Weka Ombi la Malipo';
       }
     }
 
     payBtn.addEventListener('click', initiatePaymentOnly);
     checkBtn.addEventListener('click', checkSellerStatus);
 
+    loadBotContact();
     checkSellerStatus();
   </script>
 </body>
