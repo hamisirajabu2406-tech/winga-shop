@@ -756,20 +756,22 @@ async function connectToWhatsApp() {
   try {
     const authDir = process.env.WA_AUTH_DIR || path.join(__dirname, 'auth_info_baileys');
 
-    if (process.env.WA_AUTH_SESSION_B64 && !fs.existsSync(authDir)) {
+    if (process.env.WA_AUTH_SESSION_B64) {
       try {
         fs.mkdirSync(authDir, { recursive: true });
         const decoded = JSON.parse(
-          Buffer.from(process.env.WA_AUTH_SESSION_B64, 'base64').toString('utf8')
+          Buffer.from(process.env.WA_AUTH_SESSION_B64.trim(), 'base64').toString('utf8')
         );
-        for (const [fname, content] of Object.entries(decoded || {})) {
-          const safeName = path.basename(fname);
-          fs.writeFileSync(
-            path.join(authDir, safeName),
-            typeof content === 'string' ? content : JSON.stringify(content)
-          );
+        if (decoded && typeof decoded === 'object' && Object.keys(decoded).length > 0) {
+          for (const [fname, content] of Object.entries(decoded)) {
+            const safeName = path.basename(fname);
+            fs.writeFileSync(
+              path.join(authDir, safeName),
+              typeof content === 'string' ? content : JSON.stringify(content)
+            );
+          }
+          console.log('✅ Restored WhatsApp session files from WA_AUTH_SESSION_B64');
         }
-        console.log('✅ Restored WhatsApp session files from WA_AUTH_SESSION_B64');
       } catch (b64Err) {
         console.warn('⚠️ Could not restore WA_AUTH_SESSION_B64:', b64Err.message);
       }
