@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  actor_user_id BIGINT UNSIGNED NULL,
+  actor_role VARCHAR(64) NOT NULL DEFAULT 'unknown',
+  channel ENUM('web', 'whatsapp', 'api') NOT NULL DEFAULT 'web',
+  attempted_action VARCHAR(160) NOT NULL,
+  resource_type VARCHAR(80) NOT NULL DEFAULT 'route',
+  resource_id VARCHAR(120) NULL,
+  reason VARCHAR(80) NOT NULL DEFAULT 'MISSING_PERMISSION',
+  http_method VARCHAR(16) NULL,
+  request_path VARCHAR(255) NULL,
+  ip_address VARCHAR(64) NULL,
+  metadata JSON NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  INDEX idx_audit_created_at (created_at),
+  INDEX idx_audit_actor_role (actor_role),
+  INDEX idx_audit_actor_user (actor_user_id),
+  INDEX idx_audit_action (attempted_action)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
