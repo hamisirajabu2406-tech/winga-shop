@@ -19,7 +19,7 @@ const cloudinary = require('cloudinary').v2;
 const db = require('./db');
 const createBillingRouter = require('./billingRoutes');
 const { sendSellerOrderSmsIfActive } = require('./billingService');
-
+const createAuditRouter = require('./routes/auditRoutes');
 let orderRoutes = null;
 try {
   orderRoutes = require('./routes/orderRoutes');
@@ -201,6 +201,7 @@ app.set('trust proxy', 1);
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use('/api/billing', createBillingRouter(db));
+
 
 
 // Dynamic TZ location dataset helper
@@ -504,6 +505,17 @@ app.use(
     }
   })
 );
+
+app.use((req, res, next) => {
+  if (req.session?.isSuperAdmin) {
+    req.user = { id: null, role: 'super_admin', phone: req.session.superAdminPhone };
+  } else if (req.session?.wingaId) {
+    req.user = { id: req.session.wingaId, role: 'winga', name: req.session.wingaName };
+  }
+  next();
+});
+
+app.use(createAuditRouter(db));
 
 if (orderRoutes) {
   app.use('/api', orderRoutes);
