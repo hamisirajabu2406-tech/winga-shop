@@ -3717,6 +3717,66 @@ app.get('/superadmin', requireSuperAdmin, async (req, res) => {
     const products = await db('products').select('*');
     const orders = await db('orders').orderBy('orderId', 'desc').select('*');
     const reviews = await db('reviews').select('*');
+
+    let auditLogs = [];
+    try {
+      auditLogs = await db('audit_logs')
+        .select(
+          'id',
+          'actor_user_id',
+          'actor_role',
+          'channel',
+          'attempted_action',
+          'resource_id',
+          'reason',
+          'http_method',
+          'request_path',
+          'ip_address',
+          'metadata',
+          'created_at'
+        )
+        .orderBy('created_at', 'desc')
+        .limit(30);
+    } catch (auditErr) {
+      auditLogs = [];
+    }
+
+    const superadminAuditRows = auditLogs
+      .map(log => {
+        const metaObj = safeParseJson(log.metadata, {});
+        const reqRoles = Array.isArray(metaObj?.requiredRoles)
+          ? metaObj.requiredRoles.join(', ')
+          : '-';
+        const ua = String(metaObj?.userAgent || '');
+        const browserShort = ua.includes('Chrome')
+          ? 'Chrome'
+          : ua.includes('Firefox')
+            ? 'Firefox'
+            : ua.includes('Safari')
+              ? 'Safari'
+              : (ua.slice(0, 28) || '-');
+        const isUnauth = log.reason === 'UNAUTHENTICATED';
+        const badgeStyle = isUnauth
+          ? 'background:#fff3cd;color:#856404;'
+          : 'background:#f8d7da;color:#842029;';
+        const timeTz = log.created_at
+          ? new Date(log.created_at).toLocaleString('sw-TZ', { timeZone: 'Africa/Dar_es_Salaam' })
+          : '-';
+
+        return `
+          <tr>
+            <td><strong>#${log.id}</strong></td>
+            <td>${escapeHtml(log.actor_role || 'anonymous')} <small style="color:#666;">(${log.actor_user_id ?? 'null'})</small></td>
+            <td>${escapeHtml(log.attempted_action || '-')}</td>
+            <td><span style="padding:3px 7px;border-radius:12px;font-size:10px;font-weight:bold;${badgeStyle}">${escapeHtml(log.reason || '-')}</span></td>
+            <td><code>${escapeHtml(log.http_method || '')} ${escapeHtml(log.request_path || '')}</code></td>
+            <td>${escapeHtml(log.ip_address || '-')}</td>
+            <td><small title="${escapeHtml(ua)}">${escapeHtml(browserShort)} · roles: ${escapeHtml(reqRoles)}</small></td>
+            <td>${escapeHtml(timeTz)}</td>
+          </tr>`;
+      })
+      .join('');
+
     let platformTotalProfit = 0;
     let platformTotalRevenue = 0;
 
@@ -3998,6 +4058,23 @@ app.get('/superadmin', requireSuperAdmin, async (req, res) => {
             <table>
               <thead><tr><th>ID</th><th>Photo</th><th>Name</th><th>Seller</th><th>Price</th><th>Action</th></tr></thead>
               <tbody>${superadminProductRows || '<tr><td colspan="6">No products.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h2 style="margin:0;">🛡️ Security Audit Logs (Latest ${auditLogs.length})</h2>
+            <a href="/api/audit-logs?limit=50" target="_blank" style="font-size:12px;color:#007bff;text-decoration:none;font-weight:bold;">Raw JSON ↗</a>
+          </div>
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th><th>Actor (ID)</th><th>Action</th><th>Reason</th>
+                  <th>Endpoint</th><th>IP</th><th>Client / Roles</th><th>Time (EAT)</th>
+                </tr>
+              </thead>
+              <tbody>${superadminAuditRows || '<tr><td colspan="8">No audit logs recorded yet.</td></tr>'}</tbody>
             </table>
           </div>
         </div>
