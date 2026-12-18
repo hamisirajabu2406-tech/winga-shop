@@ -21,30 +21,20 @@ function sanitizeMetadata(meta = {}) {
  * @param {object} pool - mysql2/promise pool
  * @param {object} entry
  */
-async function recordUnauthorizedAudit(pool, entry) {
-  const sql = `
-    INSERT INTO audit_logs (
-      actor_user_id, actor_role, channel, attempted_action,
-      resource_type, resource_id, reason, http_method,
-      request_path, ip_address, metadata
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `;
-
-  const params = [
-    entry.actorUserId ?? null,
-    entry.actorRole || 'anonymous',
-    entry.channel || 'web',
-    entry.attemptedAction,
-    entry.resourceType || 'route',
-    entry.resourceId ? String(entry.resourceId) : null,
-    entry.reason || 'MISSING_PERMISSION',
-    entry.httpMethod || null,
-    entry.requestPath || null,
-    entry.ipAddress || null,
-    JSON.stringify(sanitizeMetadata(entry.metadata))
-  ];
-
-  await pool.execute(sql, params);
+async function recordUnauthorizedAudit(db, entry) {
+  await db('audit_logs').insert({
+    actor_user_id: entry.actorUserId ?? null,
+    actor_role: entry.actorRole || 'anonymous',
+    channel: entry.channel || 'web',
+    attempted_action: entry.attemptedAction,
+    resource_type: entry.resourceType || 'route',
+    resource_id: entry.resourceId ? String(entry.resourceId) : null,
+    reason: entry.reason || 'MISSING_PERMISSION',
+    http_method: entry.httpMethod || null,
+    request_path: entry.requestPath || null,
+    ip_address: entry.ipAddress || null,
+    metadata: JSON.stringify(sanitizeMetadata(entry.metadata))
+  });
 }
 
 /**

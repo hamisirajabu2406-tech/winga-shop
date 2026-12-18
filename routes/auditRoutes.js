@@ -1,12 +1,12 @@
 const express = require('express');
 const { requireRoleAndAudit } = require('../middleware/requireRoleAndAudit');
 
-function createAuditRouter(pool) {
+function createAuditRouter(db) {
   const router = express.Router();
 
   router.get(
     '/api/audit-logs',
-    requireRoleAndAudit(pool, {
+    requireRoleAndAudit(db, {
       allowedRoles: ['super_admin'],
       action: 'VIEW_AUDIT_LOGS',
       resourceType: 'audit_logs'
@@ -14,15 +14,25 @@ function createAuditRouter(pool) {
     async (req, res) => {
       try {
         const limit = Math.min(Math.max(parseInt(req.query.limit || '50', 10) || 50, 1), 200);
-        const [rows] = await pool.query(
-          `SELECT id, actor_user_id, actor_role, channel, attempted_action,
-                  resource_type, resource_id, reason, http_method, request_path,
-                  ip_address, metadata, created_at
-           FROM audit_logs
-           ORDER BY created_at DESC
-           LIMIT ?`,
-          [limit]
-        );
+        const rows = await db('audit_logs')
+          .select(
+            'id',
+            'actor_user_id',
+            'actor_role',
+            'channel',
+            'attempted_action',
+            'resource_type',
+            'resource_id',
+            'reason',
+            'http_method',
+            'request_path',
+            'ip_address',
+            'metadata',
+            'created_at'
+          )
+          .orderBy('created_at', 'desc')
+          .limit(limit);
+
         return res.json({ count: rows.length, logs: rows });
       } catch (err) {
         console.error('[AUDIT_READ_ERROR]', err.message);
