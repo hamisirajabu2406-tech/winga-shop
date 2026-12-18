@@ -17,6 +17,7 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const cloudinary = require('cloudinary').v2;
 const db = require('./db');
+const crypto = require('crypto');
 const createBillingRouter = require('./billingRoutes');
 const { sendSellerOrderSmsIfActive } = require('./billingService');
 const createAuditRouter = require('./routes/auditRoutes');
@@ -196,9 +197,107 @@ if (process.env.NODE_ENV === 'production') {
   }
 }
 
+const SUBSCRIPTION_PLANS = {
+  starter: { code: 'starter', name: 'Starter', amountTzs: 15000, durationDays: 30 },
+  pro: { code: 'pro', name: 'Pro', amountTzs: 35000, durationDays: 30 },
+  business: { code: 'business', name: 'Business', amountTzs: 75000, durationDays: 30 },
+};
+
+function normalizeTzPhone(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (digits.startsWith('255') && digits.length === 12) return digits;
+  if (digits.startsWith('0') && digits.length === 10) return `255${digits.slice(1)}`;
+  if (digits.length === 9) return `255${digits}`;
+  return null;
+}
+
+function verifyPigaPaySignature(rawBodyBuffer, signatureHeader, secret, maxAgeSec = 300) {
+  if (!Buffer.isBuffer(rawBodyBuffer) || !signatureHeader || !secret) {
+    return { ok: false, reason: 'MISSING_SIGNATURE_OR_SECRET' };
+  }
+  const match = String(signatureHeader).match(/t=(\d+),v1=([a-f0-9]+)/i);
+  if (!match) {
+    return { ok: false, reason: 'MALFORMED_SIGNATURE_HEADER' };
+  }
+
+  const timestamp = Number(match[1]);
+  const providedHex = match[2].toLowerCase();
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (!Number.isFinite(timestamp) || Math.abs(nowSec - timestamp) > maxAgeSec) {
+    return { ok: false, reason: 'STALE_WEBHOOK_TIMESTAMP' };
+  }
+
+  const signedPayload = `${timestamp}.${rawBodyBuffer.toString('utf8')}`;
+  const expectedHex = crypto
+    .createHmac('sha256', secret)
+    .update(signedPayload)
+    .digest('hex');
+
+  const a = Buffer.from(providedHex, 'hex');
+  const b = Buffer.from(expectedHex, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, reason: 'INVALID_SIGNATURE' };
+  }
+
+  return { ok: true, timestamp };
+}
+
+function isLiveKeyConfigured() {
+  const key = String(process.env.PIGAPAY_KEY || '').trim();
+  return key.length > 0 && !key.startsWith('pp_test_');
+}
+
+async function getPlanConfig(planCode) {
+  const code = String(planCode || '').toLowerCase().trim();
+  try {
+    const row = await db('subscription_plans')
+      .where({ code, is_active: 1 })
+      .first();
+    if (row) {
+      return {
+        code: row.code,
+        name: row.name,
+        amountTzs: Number(row.amount_tzs),
+        durationDays: Number(row.duration_days),
+      };
+    }
+  } catch (_) {
+    // Fallback ikiwa jedwali halija-seediwa bado
+  }
+  return SUBSCRIPTION_PLANS[code] || null;
+}
+
+async function safeAuditInsert(entry) {
+  try {
+    await db('audit_logs').insert({
+      actor_user_id: entry.actor_user_id ?? null,
+      actor_role: entry.actor_role || 'system',
+      channel: entry.channel || 'api',
+      attempted_action: entry.attempted_action,
+      resource_type: entry.resource_type || 'subscriptions',
+      resource_id: entry.resource_id ?? null,
+      reason: entry.reason,
+      http_method: entry.http_method || 'POST',
+      request_path: entry.request_path || '/api/webhooks/pigapay',
+      ip_address: entry.ip_address || null,
+      metadata: JSON.stringify(entry.metadata || {}),
+      created_at: new Date(),
+    });
+  } catch (_) {
+    // Usizuie request/webhook ikiwa audit log itashindwa
+  }
+}
+
+
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+app.use(
+  '/api/webhooks/pigapay',
+  express.raw({ type: 'application/json', limit: '1mb' })
+);
+
 app.use(express.json({ limit: '2mb' }));
 app.use('/api/billing', createBillingRouter(db));
 
@@ -3548,6 +3647,384 @@ app.post('/admin/change-password', requireWinga, async (req, res) => {
     return res.status(500).json({ message: 'Hitilafu ya server.' });
   }
 });
+
+
+app.post('/api/webhooks/pigapay', async (req, res) => {
+  const clientIp =
+    (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() ||
+    req.ip ||
+    null;
+  const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+  const signatureHeader = req.headers['pigapay-signature'];
+  const webhookSecret = process.env.PIGAPAY_WEBHOOK_SECRET;
+
+  const sigCheck = verifyPigaPaySignature(rawBody, signatureHeader, webhookSecret, 300);
+  if (!sigCheck.ok) {
+    await safeAuditInsert({
+      actor_role: 'pigapay_webhook',
+      channel: 'api',
+      attempted_action: 'VERIFY_PIGAPAY_WEBHOOK',
+      reason: sigCheck.reason,
+      http_method: 'POST',
+      request_path: '/api/webhooks/pigapay',
+      ip_address: clientIp,
+      metadata: { hasHeader: Boolean(signatureHeader) },
+    });
+    return res.status(401).json({ ok: false, error: 'Invalid webhook signature' });
+  }
+
+  let event;
+  try {
+    event = JSON.parse(rawBody.toString('utf8'));
+  } catch (parseErr) {
+    return res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
+  }
+
+  const eventType = String(event?.event || '');
+  const eventId = String(event?.event_id || event?.id || '').trim();
+  const eventLivemode = Boolean(event?.livemode);
+  const expectedLivemode = isLiveKeyConfigured();
+
+  // Lazima ujibu 200 kwa ping au matukio usiyotumia (mfano payout.*) ili PigaPay isirudie bure
+  if (!eventId || eventType === 'ping' || !eventType.startsWith('payment.')) {
+    return res.status(200).json({ ok: true, ignored: true, event: eventType || 'unknown' });
+  }
+
+  // Zuia test event kufungua subscription ya live (au kinyume chake)
+  if (eventLivemode !== expectedLivemode) {
+    await safeAuditInsert({
+      actor_role: 'pigapay_webhook',
+      channel: 'api',
+      attempted_action: eventType,
+      resource_id: event?.reference || eventId,
+      reason: 'LIVEMODE_MISMATCH',
+      ip_address: clientIp,
+      metadata: { eventId, eventLivemode, expectedLivemode },
+    });
+    return res.status(200).json({ ok: true, skipped: 'livemode_mismatch' });
+  }
+
+  const data = event?.data && typeof event.data === 'object' ? event.data : event;
+  const reference = String(data?.reference || event?.reference || '').trim();
+  const pigapayPaymentId = String(data?.id || event?.payment_id || '').trim() || null;
+  const paidAmount = Number(data?.requested_amount ?? data?.amount ?? event?.amount ?? 0);
+  const failureReason = String(data?.failure_reason || event?.failure_reason || '').trim() || null;
+
+  let shouldNotifySeller = null;
+
+  try {
+    await db.transaction(async (trx) => {
+      // 1. Idempotency: hakikisha event_id inachakatwa mara moja tu
+      const existingEvent = await trx('webhook_events')
+        .where({ event_id: eventId })
+        .first();
+
+      if (existingEvent) {
+        return;
+      }
+
+      const payloadHash = crypto
+        .createHash('sha256')
+        .update(rawBody)
+        .digest('hex');
+
+      await trx('webhook_events').insert({
+        event_id: eventId,
+        provider: 'pigapay',
+        event_type: eventType,
+        livemode: eventLivemode ? 1 : 0,
+        payload_hash: payloadHash,
+        processed_at: new Date(),
+      });
+
+      if (!reference) {
+        return;
+      }
+
+      const paymentRow = await trx('subscription_payments')
+        .where({ reference })
+        .forUpdate()
+        .first();
+
+      if (!paymentRow) {
+        return;
+      }
+
+      const plan = await getPlanConfig(paymentRow.plan_code);
+      const expectedAmount = plan ? Number(plan.amountTzs) : Number(paymentRow.amount_tzs);
+
+      if (eventType === 'payment.completed') {
+        // Thibitisha kiasi kinalingana na package iliyochaguliwa
+        if (!Number.isFinite(paidAmount) || paidAmount < expectedAmount) {
+          await trx('subscription_payments')
+            .where({ id: paymentRow.id })
+            .update({
+              status: 'failed',
+              pigapay_payment_id: pigapayPaymentId || paymentRow.pigapay_payment_id,
+              failure_reason: `AMOUNT_MISMATCH: paid=${paidAmount}, expected=${expectedAmount}`,
+              updated_at: new Date(),
+            });
+
+          await safeAuditInsert({
+            actor_role: 'pigapay_webhook',
+            channel: 'api',
+            attempted_action: 'ACTIVATE_SUBSCRIPTION',
+            resource_id: reference,
+            reason: 'AMOUNT_MISMATCH',
+            ip_address: clientIp,
+            metadata: { eventId, paidAmount, expectedAmount, wingaId: paymentRow.winga_id },
+          });
+          return;
+        }
+
+        // Usi-activate mara mbili kama payment tayari ni completed
+        if (paymentRow.status === 'completed') {
+          return;
+        }
+
+        await trx('subscription_payments')
+          .where({ id: paymentRow.id })
+          .update({
+            status: 'completed',
+            pigapay_payment_id: pigapayPaymentId || paymentRow.pigapay_payment_id,
+            livemode: eventLivemode ? 1 : 0,
+            failure_reason: null,
+            updated_at: new Date(),
+          });
+
+        const durationDays = plan ? Number(plan.durationDays) : 30;
+        const now = new Date();
+
+        const currentSub = await trx('seller_subscriptions')
+          .where({ winga_id: paymentRow.winga_id })
+          .forUpdate()
+          .first();
+
+        const baseDate =
+          currentSub &&
+          currentSub.status === 'active' &&
+          currentSub.expires_at &&
+          new Date(currentSub.expires_at) > now
+            ? new Date(currentSub.expires_at)
+            : now;
+
+        const newExpiresAt = new Date(
+          baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000
+        );
+
+        if (currentSub) {
+          await trx('seller_subscriptions')
+            .where({ winga_id: paymentRow.winga_id })
+            .update({
+              plan_code: paymentRow.plan_code,
+              status: 'active',
+              starts_at: currentSub.starts_at || now,
+              expires_at: newExpiresAt,
+              updated_at: now,
+            });
+        } else {
+          await trx('seller_subscriptions').insert({
+            winga_id: paymentRow.winga_id,
+            plan_code: paymentRow.plan_code,
+            status: 'active',
+            starts_at: now,
+            expires_at: newExpiresAt,
+            updated_at: now,
+          });
+        }
+
+        // Fungua akaunti ya seller kwenye wingas (ikiwa safu zipo)
+        try {
+          await trx('wingas')
+            .where({ wingaId: paymentRow.winga_id })
+            .update({
+              subscription_status: 'active',
+              subscription_plan: paymentRow.plan_code,
+              subscription_expires_at: newExpiresAt,
+            });
+        } catch (_) {
+          // Ikiwa wingas haina safu hizi, seller_subscriptions ndiyo chanzo kikuu
+        }
+
+        shouldNotifySeller = {
+          wingaId: paymentRow.winga_id,
+          planName: plan ? plan.name : paymentRow.plan_code,
+          expiresAt: newExpiresAt,
+          reference,
+        };
+      } else if (eventType === 'payment.failed' || eventType === 'payment.cancelled') {
+        const nextStatus = eventType === 'payment.cancelled' ? 'cancelled' : 'failed';
+        if (paymentRow.status !== 'completed') {
+          await trx('subscription_payments')
+            .where({ id: paymentRow.id })
+            .update({
+              status: nextStatus,
+              pigapay_payment_id: pigapayPaymentId || paymentRow.pigapay_payment_id,
+              failure_reason: failureReason || nextStatus,
+              updated_at: new Date(),
+            });
+        }
+      }
+    });
+
+    // Jibu 200 haraka ndani ya sekunde 10
+    res.status(200).json({ ok: true, event_id: eventId, reference });
+
+    // Baada ya kujibu 200: tuma taarifa ya WhatsApp (ikiwa helper ipo) bila kuzuia webhook
+    if (shouldNotifySeller && typeof sendWhatsAppNotification === 'function') {
+      setImmediate(async () => {
+        try {
+          const winga = await db('wingas')
+            .where({ wingaId: shouldNotifySeller.wingaId })
+            .first();
+          const phone = winga?.phone || winga?.whatsapp || null;
+          if (phone) {
+            const expiryText = shouldNotifySeller.expiresAt.toLocaleDateString('sw-TZ', {
+              timeZone: 'Africa/Dar_es_Salaam',
+            });
+            await sendWhatsAppNotification(
+              phone,
+              `✅ Malipo ya kifurushi cha *${shouldNotifySeller.planName}* yamehakikiwa (Ref: ${shouldNotifySeller.reference}). Akaunti yako ya Winga-Shop iko active hadi ${expiryText}.`
+            );
+          }
+        } catch (_) {
+          // Ignore WhatsApp error baada ya 200
+        }
+      });
+    }
+  } catch (err) {
+    console.error('PigaPay webhook error:', err);
+    return res.status(500).json({ ok: false, error: 'Webhook processing failed' });
+  }
+});
+
+app.post('/api/subscriptions/pay-push', async (req, res) => {
+  try {
+    const sessionUser = req.session?.user;
+    const wingaId = Number(sessionUser?.wingaId || req.body?.winga_id);
+    const planCode = String(req.body?.plan_code || '').toLowerCase().trim();
+    const normalizedPhone = normalizeTzPhone(req.body?.phone);
+    const provider = String(req.body?.provider || 'mobile_money').trim();
+
+    if (!wingaId) {
+      return res.status(401).json({ ok: false, error: 'Seller authentication required' });
+    }
+    const plan = await getPlanConfig(planCode);
+    if (!plan) {
+      return res.status(400).json({ ok: false, error: 'Invalid subscription plan' });
+    }
+    if (!normalizedPhone) {
+      return res.status(400).json({ ok: false, error: 'Valid Tanzania phone number required' });
+    }
+
+    const reference = `SUB-${wingaId}-${plan.code.toUpperCase()}-${Date.now()}`;
+    const baseUrl = (process.env.PIGAPAY_BASE_URL || 'https://pay.pigatech.com/api/v1').replace(/\/+$/, '');
+
+    await db('subscription_payments').insert({
+      reference,
+      pigapay_payment_id: null,
+      winga_id: wingaId,
+      plan_code: plan.code,
+      amount_tzs: plan.amountTzs,
+      phone: normalizedPhone,
+      provider,
+      status: 'pending',
+      livemode: isLiveKeyConfigured() ? 1 : 0,
+      metadata: JSON.stringify({ plan_name: plan.name, duration_days: plan.durationDays }),
+      created_at: new Date(),
+      updated_at: new Date(),
+    });
+
+    const apiRes = await fetch(`${baseUrl}/payments`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.PIGAPAY_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: plan.amountTzs,
+        reference,
+        description: `Winga-Shop ${plan.name} subscription`,
+        customer: {
+          phone: normalizedPhone,
+          name: sessionUser?.name || `Seller #${wingaId}`,
+        },
+        metadata: {
+          winga_id: wingaId,
+          plan_code: plan.code,
+          duration_days: plan.durationDays,
+        },
+      }),
+    });
+
+    const apiJson = await apiRes.json().catch(() => ({}));
+    if (!apiRes.ok) {
+      await db('subscription_payments')
+        .where({ reference })
+        .update({
+          status: 'failed',
+          failure_reason: apiJson?.message || `PigaPay HTTP ${apiRes.status}`,
+          updated_at: new Date(),
+        });
+      return res.status(apiRes.status >= 400 && apiRes.status < 500 ? apiRes.status : 502).json({
+        ok: false,
+        error: apiJson?.message || 'Failed to send payment prompt',
+      });
+    }
+
+    const paymentObj = apiJson?.data || apiJson;
+    await db('subscription_payments')
+      .where({ reference })
+      .update({
+        pigapay_payment_id: paymentObj?.id || null,
+        status: paymentObj?.status || 'forwarded',
+        updated_at: new Date(),
+      });
+
+    return res.status(200).json({
+      ok: true,
+      reference,
+      status: paymentObj?.status || 'forwarded',
+      plan: plan.code,
+      amount_tzs: plan.amountTzs,
+      message: 'Prompt imetumwa kwenye simu yako. Weka PIN kukamilisha malipo.',
+    });
+  } catch (err) {
+    console.error('pay-push error:', err);
+    return res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
+app.get('/api/subscriptions/status', async (req, res) => {
+  const reference = String(req.query?.ref || '').trim();
+  if (!reference) {
+    return res.status(400).json({ ok: false, error: 'ref is required' });
+  }
+
+  const payment = await db('subscription_payments')
+    .where({ reference })
+    .first();
+
+  if (!payment) {
+    return res.status(404).json({ ok: false, error: 'Payment reference not found' });
+  }
+
+  const sub = await db('seller_subscriptions')
+    .where({ winga_id: payment.winga_id })
+    .first();
+
+  return res.json({
+    ok: true,
+    reference: payment.reference,
+    payment_status: payment.status,
+    failure_reason: payment.failure_reason,
+    subscription_status: sub?.status || 'pending',
+    plan_code: sub?.plan_code || payment.plan_code,
+    expires_at: sub?.expires_at || null,
+  });
+});
+
+
 
 // ==========================================
 // FORGOT & RESET PASSWORD (WHATSAPP OTP)
